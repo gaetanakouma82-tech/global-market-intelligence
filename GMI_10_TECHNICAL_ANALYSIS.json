@@ -1,0 +1,57 @@
+{
+  "name": "GMI_10_TECHNICAL_ANALYSIS",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "ef5e284c-4d0b-4adc-b986-add437750562",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst m = ctx.market || {};\nconst S = (m.series || []).filter(function (p) { return typeof p.close === 'number'; });\nconst c = S.map(function (p) { return p.close; });\nconst n = c.length;\nconst limits = [];\nfunction r4(x) { return x === null || x === undefined || isNaN(x) ? null : Math.round(x * 10000) / 10000; }\nfunction sma(arr, k) { if (arr.length < k) return null; let s = 0; for (let i = arr.length - k; i < arr.length; i++) s += arr[i]; return s / k; }\nfunction emaArr(arr, k) { const out = []; const a = 2 / (k + 1); let e = null; for (let i = 0; i < arr.length; i++) { if (i === k - 1) { let s = 0; for (let j = 0; j < k; j++) s += arr[j]; e = s / k; } else if (i >= k) e = arr[i] * a + e * (1 - a); out.push(i >= k - 1 ? e : null); } return out; }\nfunction ret(k) { return n > k ? (c[n - 1] / c[n - 1 - k] - 1) * 100 : null; }\nif (!n) {\n  ctx.technical = { status: 'INDISPONIBLE', asset: (ctx.asset_info || {}).key, limits: ['Aucune série de prix disponible: ' + (m.error || 'source non configurée')] };\n  ctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_10_TECHNICAL_ANALYSIS: 'NON ÉVALUABLE (pas de cours)' });\n  return [{ json: ctx }];\n}\nconst monthly = m.frequency === 'monthly';\nconst ann = monthly ? 12 : 252;\nconst unit = monthly ? 'mois' : 'séances';\nif (n < 200) limits.push('Historique de ' + n + ' ' + unit + ': SMA200 ' + (n < 200 ? 'non calculable' : ''));\nif (n < 35) limits.push('Historique insuffisant pour MACD fiable');\nif (monthly) limits.push('Données mensuelles: indicateurs calculés en périodes mensuelles, non comparables aux réglages journaliers usuels');\nif (m.stale) limits.push('Cours issus d\\'un cache périmé');\nconst e12 = emaArr(c, 12); const e26 = emaArr(c, 26);\nconst macdLine = c.map(function (x, i) { return e12[i] !== null && e26[i] !== null ? e12[i] - e26[i] : null; });\nconst macdVals = macdLine.filter(function (x) { return x !== null; });\nconst sig = emaArr(macdVals, 9);\nconst macd = macdVals.length ? macdVals[macdVals.length - 1] : null;\nconst signal = sig.length ? sig[sig.length - 1] : null;\nlet rsi = null;\nif (n > 15) { let g = 0, l = 0; for (let i = 1; i <= 14; i++) { const d = c[i] - c[i - 1]; if (d > 0) g += d; else l -= d; } g /= 14; l /= 14; for (let i = 15; i < n; i++) { const d = c[i] - c[i - 1]; g = (g * 13 + (d > 0 ? d : 0)) / 14; l = (l * 13 + (d < 0 ? -d : 0)) / 14; } rsi = l === 0 ? 100 : 100 - 100 / (1 + g / l); }\nconst lr = []; for (let i = 1; i < n; i++) lr.push(Math.log(c[i] / c[i - 1]));\nfunction vol(k) { if (lr.length < k) return null; const w = lr.slice(lr.length - k); const mu = w.reduce(function (a, b) { return a + b; }, 0) / k; const v = w.reduce(function (a, b) { return a + (b - mu) * (b - mu); }, 0) / (k - 1); return Math.sqrt(v) * Math.sqrt(ann) * 100; }\nlet atr = null;\nconst hasHL = S.slice(-15).every(function (p) { return typeof p.high === 'number' && typeof p.low === 'number'; });\nif (hasHL && n > 15) { let s = 0; for (let i = n - 14; i < n; i++) { const p = S[i]; const pc = S[i - 1].close; s += Math.max(p.high - p.low, Math.abs(p.high - pc), Math.abs(p.low - pc)); } atr = s / 14; } else limits.push('Pas de plus hauts/plus bas: ATR non calculé');\nconst vols = S.map(function (p) { return p.volume; }).filter(function (v) { return typeof v === 'number' && v > 0; });\nconst volume = vols.length >= 21 ? { last: vols[vols.length - 1], avg20: vols.slice(-21, -1).reduce(function (a, b) { return a + b; }, 0) / 20 } : null;\nif (volume) volume.ratio = r4(volume.last / volume.avg20); else limits.push('Volumes indisponibles pour cette source');\nconst last = c[n - 1];\nconst s20 = sma(c, 20), s50 = sma(c, 50), s200 = sma(c, 200);\nconst s50prev = n >= 60 ? sma(c.slice(0, n - 10), 50) : null;\nlet trend = 'INDÉTERMINÉE';\nif (s50 !== null) { if (last > s50 && (s200 === null || s50 > s200) && (s50prev === null || s50 > s50prev)) trend = 'HAUSSIÈRE'; else if (last < s50 && (s200 === null || s50 < s200) && (s50prev === null || s50 < s50prev)) trend = 'BAISSIÈRE'; else trend = 'NEUTRE / MIXTE'; }\nfunction win(k) { const w = c.slice(Math.max(0, n - k)); return { support: Math.min.apply(null, w), resistance: Math.max.apply(null, w) }; }\nconst w252 = c.slice(Math.max(0, n - ann));\nconst hi = Math.max.apply(null, w252);\nctx.technical = {\n  status: 'OK', asset: (ctx.asset_info || {}).key, source: m.provider, symbol: m.symbol, unit_of_time: unit, period: S[0].date + ' -> ' + S[n - 1].date, last_date: S[n - 1].date, last_close: last, points: n, price_unit: m.unit || '',\n  sma20: r4(s20), sma50: r4(s50), sma200: r4(s200), price_vs_sma50_pct: s50 ? r4((last / s50 - 1) * 100) : null, price_vs_sma200_pct: s200 ? r4((last / s200 - 1) * 100) : null,\n  rsi14: r4(rsi), macd: r4(macd), macd_signal: r4(signal), macd_hist: macd !== null && signal !== null ? r4(macd - signal) : null,\n  volatility_20_ann_pct: r4(vol(20)), volatility_60_ann_pct: r4(vol(60)), atr14: r4(atr), volume: volume,\n  returns_pct: { r1: r4(ret(1)), r5: r4(ret(5)), r20: r4(ret(20)), r60: r4(ret(60)), r250: r4(ret(250)) },\n  momentum_20: r4(ret(20)), trend: trend,\n  levels_20: win(20), levels_60: win(60), drawdown_from_high_pct: r4((last / hi - 1) * 100),\n  correlations: 'NON CALCULÉES dans ce module: une seule série de prix collectée par demande',\n  limits: limits, disclaimer: 'Indicateurs calculés de façon déterministe; ils ne garantissent aucune performance future.'\n};\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_10_TECHNICAL_ANALYSIS: 'OK (' + n + ' ' + unit + ', tendance ' + trend + ')' });\nreturn [{ json: ctx }];"
+      },
+      "id": "d9ee5b2f-c0c0-4c1e-b8de-d6a2f731a9ac",
+      "name": "Compute Indicators",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Compute Indicators",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e32b2e58-a464-435c-8c13-a15347aca0cd",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "9LnTW6pM8UvF4b7T",
+  "tags": []
+}

@@ -1,0 +1,148 @@
+{
+  "name": "GMI_09_FUNDAMENTAL_ANALYSIS",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "4eadc05e-b450-44b4-ba57-6981f16e7138",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "h1bRBQ2x92oNvQFk",
+          "cachedResultName": "gmi_factors"
+        },
+        "returnAll": true
+      },
+      "id": "95ac25a8-e955-4678-b73c-893b4cdca965",
+      "name": "Read Factor Catalog",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Start').first().json || {});\nconst LF = String.fromCharCode(10);\nconst cat = $input.all().map(function (i) { return i.json; }).filter(function (r) { return r && r.factor_id; }).sort(function (a, b) { return Number(a.factor_num) - Number(b.factor_num); });\nconst a = ctx.asset_info || {};\nconst news = (ctx.news || []).slice(0, 25).map(function (n, i) { return '[' + (i + 1) + '] ' + (n.published_at || 's.d.') + ' | ' + n.source + ' | ' + n.url + LF + n.title + LF + String(n.content || '').slice(0, 700); }).join(LF + LF);\nconst macro = Object.keys(ctx.macro || {}).map(function (k) { const v = ctx.macro[k]; return k + ': ' + v.last + ' (' + v.last_date + '), variation ' + v.change + ', sur fenêtre ' + v.change_over_window_pct + '%'; }).join(LF);\nconst mk = ctx.market && ctx.market.status === 'OK' ? ('Dernier cours ' + ctx.market.last.close + ' ' + (ctx.market.unit || '') + ' au ' + ctx.market.last.date + ' (source ' + ctx.market.provider + ')') : 'Cours indisponibles';\nconst factors = cat.map(function (f) { return f.factor_id + '|' + f.name + '|' + f.family; }).join(LF);\nconst schema = '{\"events\":[{\"title\":\"\",\"summary\":\"\",\"event_date\":\"YYYY-MM-DD\",\"source_urls\":[\"url exacte de la liste\"],\"region\":\"\",\"markets\":[\"\"],\"factor_ids\":[\"F001\"],\"direction_for_asset\":\"POSITIF|NEGATIF|NEUTRE|INCERTAIN\",\"transmission\":\"mécanisme\",\"effect_type\":\"DIRECT|INDIRECT|SECONDAIRE\",\"fact_or_interpretation\":\"FAIT|INTERPRETATION|RUMEUR\",\"official_duration_text\":\"durée officielle telle qu\\'écrite ou vide\",\"official_duration_days\":0,\"official_duration_category\":\"PONCTUEL|COURT|PROLONGÉ|INCONNU\",\"duration_evidence\":\"citation mot pour mot de la source ou vide\",\"impact_duration_category\":\"PONCTUEL|COURT|PROLONGÉ|INCONNU\",\"confidence\":\"ÉLEVÉ|MOYEN|FAIBLE\",\"contradictions\":\"\"}],\"factor_assessments\":[{\"factor_id\":\"F0xx\",\"direction_for_asset\":\"POSITIF|NEGATIF|NEUTRE\",\"evidence\":\"\",\"data_reference\":\"FRED:SERIE ou MARCHE ou vide\",\"source_urls\":[]}],\"contradictions\":[{\"subject\":\"\",\"versions\":[\"version A (source)\",\"version B (source)\"],\"source_urls\":[],\"note\":\"\"}],\"fundamental\":{\"favorable\":[],\"unfavorable\":[],\"neutral\":[],\"uncertainties\":[],\"risks\":[],\"scenario_changers\":[],\"priced_in\":\"vérifiable ou NON VÉRIFIABLE + justification\",\"summary\":\"\"}}';\nconst system = 'Tu es l\\'analyste fondamental de GLOBAL MARKET INTELLIGENCE. Tu travailles UNIQUEMENT à partir des documents fournis. Règles: (1) n\\'invente jamais un fait, un chiffre, une date, une source ou une URL; chaque source_urls doit être copiée exactement de la liste; (2) distingue faits, interprétations et rumeurs; (3) direction_for_asset = effet probable sur le prix de l\\'actif étudié, avec mécanisme de transmission, sans conclure mécaniquement à partir d\\'un seul facteur; (4) durée officielle: PROLONGÉ seulement si la source indique explicitement une durée >= 4 semaines; recopie mot pour mot la phrase dans duration_evidence; sinon INCONNU; la durée d\\'impact est une estimation séparée; (5) rattache chaque événement à 1-3 identifiants du catalogue des 100 facteurs; (6) signale toute contradiction entre sources sans choisir arbitrairement; (7) 12 événements maximum, réponds uniquement en JSON valide selon le schéma.';\nconst user = 'ACTIF: ' + (a.name || a.key || 'non reconnu') + ' (' + (a.class || '') + ')' + LF + 'QUESTION: ' + (ctx.question || '') + LF + 'HORIZON: ' + (ctx.horizon_days || 30) + ' jours' + LF + 'DATE DU JOUR: ' + new Date().toISOString().slice(0, 10) + LF + LF + 'MARCHE: ' + mk + LF + LF + 'MACRO (FRED):' + LF + (macro || 'indisponible') + LF + LF + 'DOCUMENTS:' + LF + (news || 'AUCUN DOCUMENT COLLECTE') + LF + LF + 'CATALOGUE DES FACTEURS (id|nom|famille):' + LF + factors + LF + LF + 'SCHEMA DE REPONSE:' + LF + schema;\nctx.factor_catalog_size = cat.length;\nctx.ds_request = { task: 'FUNDAMENTAL_EVENTS', module: 'GMI_09_FUNDAMENTAL_ANALYSIS', system: system, user: user, json: true, max_tokens: 4000 };\nctx.fundamental_skip = !(ctx.news || []).length && !Object.keys(ctx.macro || {}).length;\nif (ctx.fundamental_skip) ctx.ds_request.user = '';\nreturn [{ json: ctx }];"
+      },
+      "id": "adecc420-d6f6-4b42-9e80-257092fd95f6",
+      "name": "Build Fundamental Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lTOMlY6zAErtGKPM",
+          "cachedResultName": "GMI_05_DEEPSEEK_CENTRAL_ENGINE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "e9a4594a-8abe-4a43-94ee-61e64f0602d1",
+      "name": "Run DeepSeek Engine",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $('Build Fundamental Prompt').first().json;\nconst out = $input.first().json || {};\nconst ctx = Object.assign({}, base, out.ds_result ? out : {});\nconst r = ctx.ds_result || { ok: false, error: out.error ? (out.error.message || String(out.error)) : 'MOTEUR DEEPSEEK NON EXECUTE' };\nfunction h(s) { let x = 5381; const t = String(s); for (let i = 0; i < t.length; i++) x = ((x * 33) ^ t.charCodeAt(i)) >>> 0; return x.toString(36); }\nfunction norm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }\nconst asset = (ctx.asset_info || {}).key || 'UNKNOWN';\nconst p = r.ok && r.parsed ? r.parsed : {};\nctx.events = (Array.isArray(p.events) ? p.events : []).slice(0, 12).map(function (e) {\n  const o = Object.assign({}, e);\n  o.source_urls = Array.isArray(o.source_urls) ? o.source_urls : (o.source_urls ? [String(o.source_urls)] : []);\n  o.factor_ids = (Array.isArray(o.factor_ids) ? o.factor_ids : String(o.factor_ids || '').split(/[;, ]+/)).filter(function (x) { return /^F\\d{3}$/i.test(String(x)); }).map(function (x) { return String(x).toUpperCase(); });\n  o.event_key = 'EV_' + asset + '_' + h(norm(o.title).slice(0, 80) + '|' + String(o.event_date || '').slice(0, 10));\n  o.published_at = o.event_date || '';\n  o.deepseek_conclusion = o.transmission || '';\n  return o;\n});\nctx.ds_factor_assessments = Array.isArray(p.factor_assessments) ? p.factor_assessments.slice(0, 40) : [];\nctx.ds_contradictions = Array.isArray(p.contradictions) ? p.contradictions.slice(0, 15) : [];\nctx.fundamental = p.fundamental || null;\nconst st = ctx.fundamental_skip ? 'NON EXÉCUTÉ (aucune donnée collectée)' : (r.ok ? ('OK (' + ctx.events.length + ' événements, ' + (r.tokens_in + r.tokens_out) + ' tokens)') : ((r.status || 'ERREUR') + ': ' + (r.error || '')));\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_09_FUNDAMENTAL_ANALYSIS: st });\ndelete ctx.ds_request; delete ctx.fundamental_skip;\nreturn [{ json: ctx }];"
+      },
+      "id": "070efa19-f875-4d17-9ea1-48bcd14cf972",
+      "name": "Structure Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Read Factor Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Factor Catalog": {
+      "main": [
+        [
+          {
+            "node": "Build Fundamental Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Fundamental Prompt": {
+      "main": [
+        [
+          {
+            "node": "Run DeepSeek Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run DeepSeek Engine": {
+      "main": [
+        [
+          {
+            "node": "Structure Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b93ff1e3-3ee8-4cfa-9c8f-a17e71f42686",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "vcD8avpLv2uuLBJl",
+  "tags": []
+}

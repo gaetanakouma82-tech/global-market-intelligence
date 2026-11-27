@@ -1,0 +1,114 @@
+{
+  "name": "GMI_14_REPORT_GENERATOR",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "455d6af7-58f3-40ab-80a1-f319f03a9085",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst LF = String.fromCharCode(10);\nconst t = Object.assign({}, ctx.technical || {});\nconst h = ctx.historical || {};\nconst pack = {\n  actif: ctx.asset_info, question: ctx.question, horizon_jours: ctx.horizon_days,\n  technique_calcule: t, p1: ctx.p1p2 ? ctx.p1p2.p1 : null, p2: ctx.p1p2 ? ctx.p1p2.p2 : null,\n  historique: (h.studies || []).map(function (s) { return { etude: s.phenomenon, n: s.n_obs, frequence: s.frequency, ic: [s.ci_low, s.ci_high], hors_echantillon: s.oos_frequency, calibration: s.calibration, statut: s.status }; }),\n  fondamental: ctx.fundamental,\n  evenements: (ctx.events || []).map(function (e) { return { titre: e.title, sens: e.direction_for_asset, fiabilite: e.reliability, verification: e.verification_status, duree_officielle: e.official_duration_category, impact_estime: e.impact_duration_category, facteurs: e.factor_ids }; }),\n  facteurs: ctx.factor_summary ? ctx.factor_summary.counts : null,\n  contradictions: (ctx.contradictions || []).map(function (c) { return { type: c.type, sujet: c.subject }; }),\n  macro: ctx.macro, modules: ctx.module_status\n};\nconst system = 'Tu es le moteur de synthèse de GLOBAL MARKET INTELLIGENCE. Tu interprètes uniquement les données fournies, calculées par des modules déterministes. N\\'invente aucune valeur, aucun indicateur, aucune probabilité. P1 et P2 ne sont pas des probabilités de hausse. Distingue constat historique, estimation statistique, prévision et interprétation. Mentionne les données manquantes et les contradictions. Réponds en français, uniquement en JSON valide.';\nconst schema = '{\"answer_to_question\":\"réponse directe à la question\",\"technical_interpretation\":\"\",\"fundamental_interpretation\":\"\",\"p1p2_interpretation\":\"\",\"historical_interpretation\":\"\",\"contradictions_view\":\"\",\"scenarios\":[{\"name\":\"\",\"conditions\":\"\",\"signals_to_watch\":\"\"}],\"key_risks\":[],\"missing_data\":[],\"overall_confidence\":\"ÉLEVÉ|MOYEN|FAIBLE\",\"summary\":\"5 lignes max\"}';\nctx.ds_request = { task: 'SYNTHESIS', module: 'GMI_14_REPORT_GENERATOR', system: system, user: 'DONNEES:' + LF + JSON.stringify(pack).slice(0, 20000) + LF + LF + 'SCHEMA:' + LF + schema, json: true, max_tokens: 2500 };\nreturn [{ json: ctx }];"
+      },
+      "id": "b82bceb1-318d-447e-97f0-2b86f5ff3188",
+      "name": "Build Synthesis Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lTOMlY6zAErtGKPM",
+          "cachedResultName": "GMI_05_DEEPSEEK_CENTRAL_ENGINE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "06df16b4-9d01-4c3f-8c0b-771035dd0aac",
+      "name": "Run DeepSeek Engine",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $('Build Synthesis Prompt').first().json;\nconst out = $input.first().json || {};\nconst ctx = Object.assign({}, base, out.ds_result ? out : {});\nconst LF = String.fromCharCode(10);\nconst r = ctx.ds_result || { ok: false, error: 'MOTEUR DEEPSEEK NON EXECUTE' };\nconst syn = r.ok && r.parsed ? r.parsed : null;\nconst a = ctx.asset_info || {};\nconst t = ctx.technical || {};\nconst P = ctx.p1p2 || {};\nconst p1 = P.p1 || {}; const p2 = P.p2 || {};\nconst h = ctx.historical || {};\nconst L = [];\nfunction v(x) { return x === null || x === undefined || x === '' ? 'n/d' : x; }\nL.push('# GMI - Analyse ' + v(a.name || a.key));\nL.push('Demande: ' + v(ctx.question) + LF + 'Date: ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC | Horizon: ' + v(ctx.horizon_days) + ' jours | Réf: ' + v(ctx.request_id) + (ctx.is_test ? LF + '**TEST / SIMULATION - ne pas utiliser comme résultat réel**' : ''));\nL.push('## Réponse');\nL.push(syn ? v(syn.answer_to_question) + LF + LF + '_Interprétation DeepSeek - confiance ' + v(syn.overall_confidence) + '_' : 'Interprétation DeepSeek indisponible (' + v(r.status || '') + ' ' + v(r.error) + '). Seuls les résultats calculés ci-dessous sont présentés.');\nL.push('## Analyse technique (calcul déterministe)');\nif (t.status === 'OK') {\n  L.push('Source: ' + v(t.source) + ' | Période: ' + v(t.period) + ' | Unité: ' + v(t.unit_of_time) + ' | Dernière donnée: ' + v(t.last_date) + ' | Cours: ' + v(t.last_close) + ' ' + v(t.price_unit));\n  L.push('- Tendance: ' + v(t.trend) + LF + '- SMA20/50/200: ' + v(t.sma20) + ' / ' + v(t.sma50) + ' / ' + v(t.sma200) + LF + '- RSI14: ' + v(t.rsi14) + ' | MACD: ' + v(t.macd) + ' (signal ' + v(t.macd_signal) + ')' + LF + '- Volatilité annualisée 20p: ' + v(t.volatility_20_ann_pct) + '% | ATR14: ' + v(t.atr14) + LF + '- Perf 1/5/20/60p: ' + v(t.returns_pct.r1) + '% / ' + v(t.returns_pct.r5) + '% / ' + v(t.returns_pct.r20) + '% / ' + v(t.returns_pct.r60) + '%' + LF + '- Support/Résistance 20p: ' + v(t.levels_20.support) + ' / ' + v(t.levels_20.resistance) + ' | 60p: ' + v(t.levels_60.support) + ' / ' + v(t.levels_60.resistance) + LF + '- Écart au plus haut: ' + v(t.drawdown_from_high_pct) + '%');\n} else L.push('NON ÉVALUABLE: ' + (t.limits || []).join('; '));\nif ((t.limits || []).length && t.status === 'OK') L.push('Limites: ' + t.limits.join('; '));\nif (syn) L.push('_Lecture DeepSeek:_ ' + v(syn.technical_interpretation));\nL.push('## Analyse fondamentale');\nconst f = ctx.fundamental;\nif (f) { L.push('Favorables: ' + (f.favorable || []).join('; ') + LF + 'Défavorables: ' + (f.unfavorable || []).join('; ') + LF + 'Neutres: ' + (f.neutral || []).join('; ') + LF + 'Incertitudes: ' + (f.uncertainties || []).join('; ') + LF + 'Risques: ' + (f.risks || []).join('; ') + LF + 'Déjà intégré dans les prix: ' + v(f.priced_in)); }\nelse L.push('Indisponible (' + v((ctx.module_status || {}).GMI_09_FUNDAMENTAL_ANALYSIS) + ')');\nL.push('## Événements');\n(ctx.events || []).forEach(function (e, i) { L.push((i + 1) + '. ' + v(e.title) + ' (' + v(e.event_date) + ')' + LF + '   Sens: ' + v(e.direction_for_asset) + ' | Fiabilité: ' + v(e.reliability) + ' | ' + v(e.verification_status) + ' | Confirmations indépendantes: ' + v(e.independent_confirmations) + LF + '   Durée officielle: ' + v(e.official_duration_category) + (e.official_duration_text ? ' (' + e.official_duration_text + ')' : '') + ' | Impact estimé: ' + v(e.impact_duration_category) + LF + '   Facteurs: ' + (e.factor_ids || []).join(', ') + LF + '   Sources: ' + ((e.source_urls || []).join(' ') || 'aucune vérifiable')); });\nif (!(ctx.events || []).length) L.push('Aucun événement exploitable.');\nL.push('## Validation P1 / P2 (indicateurs internes, pas des probabilités)');\nL.push('P1 = ' + v(p1.numerator) + ' / ' + v(p1.denominator) + ' = ' + (p1.percent === null || p1.percent === undefined ? 'NON ÉVALUABLE' : p1.percent + '%') + ' | seuil ' + v(p1.threshold) + '% | ' + v(p1.decision) + LF + 'Positifs ' + v(p1.positive) + ', négatifs ' + v(p1.negative) + ', neutres ' + v(p1.neutral) + ', inconnus ' + v(p1.unknown) + ', contradictoires ' + v(p1.conflicting) + (p1.correlation_warning ? LF + 'Attention: ' + p1.correlation_warning : ''));\nL.push('P2 = ' + v(p2.numerator) + ' / ' + v(p2.denominator) + ' = ' + (p2.percent === null || p2.percent === undefined ? 'NON ÉVALUABLE' : p2.percent + '%') + ' | seuil ' + v(p2.threshold) + '% | ' + v(p2.result) + LF + 'Événements ponctuels ' + v(p2.events_ponctuel) + ', courts ' + v(p2.events_court) + ', prolongés ' + v(p2.events_prolonge) + ', inconnus ' + v(p2.events_inconnu) + ((p2.missing_data || []).length ? LF + 'Données manquantes: ' + p2.missing_data.join('; ') : ''));\nif (syn) L.push('_Lecture DeepSeek:_ ' + v(syn.p1p2_interpretation));\nL.push('## Probabilités historiques (constats sur données réelles)');\n(h.studies || []).forEach(function (s) { L.push('- ' + s.phenomenon + ': ' + (s.frequency === null ? 'OBSERVATIONS INSUFFISANTES (n=' + s.n_obs + ')' : s.frequency + '% (IC95 ' + s.ci_low + '-' + s.ci_high + '%, n=' + s.n_obs + ', hors échantillon ' + v(s.oos_frequency) + '%, calibration ' + s.calibration + ')')); });\nif (!(h.studies || []).length) L.push(v(h.reason || h.status));\nif (syn) L.push('_Lecture DeepSeek:_ ' + v(syn.historical_interpretation));\nL.push('## Contradictions');\n(ctx.contradictions || []).forEach(function (c) { L.push('- [' + c.type + '] ' + c.subject + ': ' + (c.versions || []).join(' / ')); });\nif (!(ctx.contradictions || []).length) L.push('Aucune contradiction détectée dans les données collectées.');\nif (syn) { L.push('## Scénarios (interprétation DeepSeek)'); (syn.scenarios || []).forEach(function (s) { L.push('- ' + v(s.name) + ': ' + v(s.conditions) + ' | À surveiller: ' + v(s.signals_to_watch)); }); L.push('Risques: ' + (syn.key_risks || []).join('; ')); }\nconst missing = (syn && syn.missing_data ? syn.missing_data : []).concat(ctx.collection_errors || []);\nL.push('## Données manquantes et alertes');\nL.push(missing.length ? missing.map(function (x) { return '- ' + x; }).join(LF) : 'Aucune.');\nL.push('## Statut des modules');\nObject.keys(ctx.module_status || {}).sort().forEach(function (k) { L.push('- ' + k + ': ' + ctx.module_status[k]); });\nL.push(LF + '_GMI est un outil d\\'aide à l\\'analyse. Aucun contenu ne constitue un conseil en investissement._');\nconst md = L.join(LF + LF);\nconst sources = (ctx.news || []).map(function (n) { return { title: n.title, url: n.url, source: n.source, published_at: n.published_at, reliability: n.reliability }; });\nconst shortTxt = [ '*GMI - ' + v(a.name || a.key) + '*', syn ? String(syn.summary || syn.answer_to_question || '').slice(0, 900) : 'Interprétation DeepSeek indisponible.', 'Tendance: ' + v(t.trend) + ' | Cours: ' + v(t.last_close) + ' (' + v(t.last_date) + ')', 'P1: ' + (p1.percent === null || p1.percent === undefined ? 'NON ÉVALUABLE' : p1.percent + '%') + ' | P2: ' + (p2.percent === null || p2.percent === undefined ? 'NON ÉVALUABLE' : p2.percent + '%'), 'Événements: ' + (ctx.events || []).length + ' | Contradictions: ' + (ctx.contradictions || []).length, 'Réf: ' + v(ctx.request_id) ].join(LF);\nctx.report = { type: 'ANALYSE', status: syn ? 'TERMINE' : 'TERMINE SANS DEEPSEEK', markdown: md, short_text: shortTxt, synthesis: syn, sources: sources, json: { asset: a.key, technical: t.status === 'OK' ? { trend: t.trend, last_close: t.last_close, rsi14: t.rsi14 } : null, p1: p1.percent, p2: p2.percent, events: (ctx.events || []).length, contradictions: (ctx.contradictions || []).length } };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_14_REPORT_GENERATOR: syn ? 'OK (synthèse DeepSeek)' : 'OK partiel (sans DeepSeek: ' + v(r.status || '') + ' ' + v(r.error) + ')' });\ndelete ctx.ds_request;\nreturn [{ json: ctx }];"
+      },
+      "id": "52652120-23c9-402f-9836-e707b8d4a349",
+      "name": "Render Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Build Synthesis Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Synthesis Prompt": {
+      "main": [
+        [
+          {
+            "node": "Run DeepSeek Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run DeepSeek Engine": {
+      "main": [
+        [
+          {
+            "node": "Render Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "0194bc51-53cb-47f5-b241-83aa81c390f6",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "pJhkXkyrRVg0B2Ei",
+  "tags": []
+}

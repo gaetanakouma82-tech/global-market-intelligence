@@ -1,0 +1,57 @@
+{
+  "name": "GMI_07_TEMPORAL_ANALYSIS",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "8d6cb94b-40db-49d4-9f14-977c8ddc3c83",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst CATS = ['PONCTUEL', 'COURT', 'PROLONGÉ', 'INCONNU'];\nfunction norm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim(); }\nconst corpus = norm((ctx.news || []).map(function (n) { return (n.title || '') + ' ' + (n.content || ''); }).join(' '));\nconst counts = { PONCTUEL: 0, COURT: 0, 'PROLONGÉ': 0, INCONNU: 0 };\nconst now = Date.now();\nctx.events = (ctx.events || []).map(function (e) {\n  const o = Object.assign({}, e);\n  const proposed = String(o.official_duration_category || '').toUpperCase().replace('PROLONGE', 'PROLONGÉ');\n  const days = Number(o.official_duration_days || 0);\n  const ev = String(o.duration_evidence || '').trim();\n  const evKey = norm(ev).slice(0, 60);\n  const grounded = evKey.length >= 15 && corpus.indexOf(evKey) >= 0;\n  const notes = [];\n  let cat = 'INCONNU';\n  if (!ev) notes.push('Aucune preuve documentaire de durée');\n  else if (!grounded) notes.push('Preuve de durée introuvable dans les textes collectés');\n  if (grounded) {\n    if (proposed === 'PONCTUEL') cat = 'PONCTUEL';\n    else if (days >= 28 && String(o.official_duration_text || '').trim()) cat = 'PROLONGÉ';\n    else if (days > 0 && days < 28) cat = 'COURT';\n    else if (proposed === 'PROLONGÉ') notes.push('PROLONGÉ proposé sans durée officielle >= 4 semaines chiffrée - reclassé INCONNU');\n  } else if (proposed && proposed !== 'INCONNU') notes.push('Catégorie proposée ' + proposed + ' non retenue faute de preuve vérifiable');\n  o.official_duration_category = cat;\n  o.official_duration_days = cat === 'INCONNU' ? 0 : days;\n  const imp = String(o.impact_duration_category || '').toUpperCase().replace('PROLONGE', 'PROLONGÉ');\n  o.impact_duration_category = CATS.indexOf(imp) >= 0 ? imp : 'INCONNU';\n  o.impact_is_estimate = true;\n  const d = new Date(o.event_date || o.published_at || '');\n  o.age_days = isNaN(d.getTime()) ? null : Math.round((now - d.getTime()) / 86400000);\n  o.still_active = (cat === 'PROLONGÉ' || cat === 'COURT') && o.age_days !== null ? (o.age_days <= days) : null;\n  o.temporal_status = cat + (o.still_active === true ? ' (en cours)' : (o.still_active === false ? ' (échu)' : ''));\n  o.temporal_notes = notes.join(' | ');\n  counts[cat]++;\n  return o;\n});\nctx.temporal_summary = { counts: counts, rule: 'PROLONGÉ uniquement si une durée officielle >= 28 jours est chiffrée ET la preuve est retrouvée dans les sources collectées. La durée d\\'impact est une estimation stockée séparément.' };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_07_TEMPORAL_ANALYSIS: 'OK (ponctuels ' + counts.PONCTUEL + ', courts ' + counts.COURT + ', prolongés ' + counts['PROLONGÉ'] + ', inconnus ' + counts.INCONNU + ')' });\nreturn [{ json: ctx }];"
+      },
+      "id": "4e7c93d3-e67c-43e9-811c-042724b98f5a",
+      "name": "Classify Event Durations",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Classify Event Durations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "bbcfd06c-ab00-4d03-8f20-be9879de8d54",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "zfoFk9W8tGRYBKq8",
+  "tags": []
+}

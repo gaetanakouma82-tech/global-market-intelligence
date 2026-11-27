@@ -1,0 +1,284 @@
+{
+  "name": "GMI_18_WHATSAPP_BUSINESS",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "id": "de4e24f9-fffd-4a19-bd24-d12144f0f4d6",
+      "name": "WhatsApp Message",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6db23fe0-f945-432e-9f06-344d014a79a4"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7lRP9NLfqJ4Wcd6h",
+          "cachedResultName": "gmi_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setting_key",
+              "keyValue": "whatsapp_allowed_numbers"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "id": "652f42e2-dc77-438b-8ae8-a6b5bafd173a",
+      "name": "Read Allowed Numbers",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        272,
+        128
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('WhatsApp Message').first().json || {};\nconst msg = (evt.messages || [])[0] || null;\nconst allowedRaw = String((($input.first() || {}).json || {}).setting_value || '');\nconst allowed = allowedRaw.split(/[,;\\s]+/).map(function (n) { return n.replace(/[^0-9]/g, ''); }).filter(function (n) { return n; });\nif (!msg) return [{ json: { authorized: false, reason: 'Pas un message (statut de livraison)' } }];\nconst from = String(msg.from || '').replace(/[^0-9]/g, '');\nconst text = msg.type === 'text' ? String((msg.text || {}).body || '').trim().slice(0, 1000) : '';\nconst ok = allowed.length > 0 && allowed.indexOf(from) >= 0;\nreturn [{ json: { authorized: ok && !!text, reason: !allowed.length ? 'Liste whatsapp_allowed_numbers vide (CONFIGURATION REQUISE)' : (!ok ? 'Numéro non autorisé' : (!text ? 'Message non texte' : 'OK')), from: from, question: text, phone_number_id: (evt.metadata || {}).phone_number_id || '' } }];"
+      },
+      "id": "fec6d1a4-cc5e-4c1f-aaea-67775af60171",
+      "name": "Check Sender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fd82cdb7-9546-4f68-8f1b-80533804c5f7",
+      "name": "Authorized Sender?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $json.from }}",
+        "textBody": "GMI: demande reçue, analyse en cours (1 à 3 minutes)...",
+        "additionalFields": {}
+      },
+      "id": "3248ffee-dd64-4e01-82b8-4826b2115c82",
+      "name": "Send Acknowledgement",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        800,
+        128
+      ],
+      "webhookId": "f83de557-afad-49e1-bcb0-1acdf19680a3",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "rdULB1M17biwhQ4S",
+          "cachedResultName": "GMI_01_INTERFACE_ET_REQUETES"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "a7b6e51c-ec56-454a-aed8-a68ae7acf36d",
+      "name": "Run GMI Request",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        128
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $('Check Sender').first().json;\nconst r = $input.first().json || {};\nconst text = String(r.answer_text || (r.error ? 'GMI: erreur pendant l\\'analyse. Réessayez plus tard ou envoyez \"statut\".' : 'GMI: aucune réponse produite.'));\nconst parts = [];\nlet rest = text;\nwhile (rest.length > 3500 && parts.length < 4) { let cut = rest.lastIndexOf(String.fromCharCode(10), 3500); if (cut < 1000) cut = 3500; parts.push(rest.slice(0, cut)); rest = rest.slice(cut); }\nparts.push(rest.slice(0, 3500));\nreturn parts.map(function (p, i) { return { json: { from: s.from, phone_number_id: s.phone_number_id, body: (parts.length > 1 ? '(' + (i + 1) + '/' + parts.length + ') ' : '') + p } }; });"
+      },
+      "id": "57ae54e5-b3f2-40f1-9b28-e95d5b13debe",
+      "name": "Split Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $json.from }}",
+        "textBody": "={{ $json.body }}",
+        "additionalFields": {}
+      },
+      "id": "7d037c4e-d977-4c51-a86e-93f605dcb6aa",
+      "name": "Send Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        128
+      ],
+      "webhookId": "94c6f48a-b839-4413-bbe9-8b781d6b3cfb"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Read Allowed Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Allowed Numbers": {
+      "main": [
+        [
+          {
+            "node": "Check Sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Sender": {
+      "main": [
+        [
+          {
+            "node": "Authorized Sender?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized Sender?": {
+      "main": [
+        [
+          {
+            "node": "Send Acknowledgement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Acknowledgement": {
+      "main": [
+        [
+          {
+            "node": "Run GMI Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run GMI Request": {
+      "main": [
+        [
+          {
+            "node": "Split Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "83f00ce5-654b-488e-873a-e4868f2f18a7",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "f8d65d5c-a1b5-446d-a355-09c55eab3fef",
+      "name": "Check sender",
+      "nodeIds": [
+        "652f42e2-dc77-438b-8ae8-a6b5bafd173a",
+        "fec6d1a4-cc5e-4c1f-aaea-67775af60171",
+        "fd82cdb7-9546-4f68-8f1b-80533804c5f7"
+      ],
+      "description": "Keeps text messages from numbers listed in whatsapp_allowed_numbers; everything else is ignored"
+    },
+    {
+      "id": "11dd5454-1fd3-4b42-934a-2d6e482a7ab0",
+      "name": "Analyse and reply",
+      "nodeIds": [
+        "3248ffee-dd64-4e01-82b8-4826b2115c82",
+        "a7b6e51c-ec56-454a-aed8-a68ae7acf36d",
+        "57ae54e5-b3f2-40f1-9b28-e95d5b13debe",
+        "7d037c4e-d977-4c51-a86e-93f605dcb6aa"
+      ],
+      "description": "Acknowledges, runs the request through GMI_01 and sends the answer in WhatsApp-sized parts"
+    }
+  ],
+  "id": "epAEb0MNfTnBciyN",
+  "tags": []
+}

@@ -1,0 +1,91 @@
+{
+  "name": "GMI_08_FACTORS_ENGINE_100",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "aaaef3f8-4dbc-45d2-8cde-a6bf3a9a14b3",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "h1bRBQ2x92oNvQFk",
+          "cachedResultName": "gmi_factors"
+        },
+        "returnAll": true
+      },
+      "id": "71f95246-c0cd-4727-9b2b-3c4cfbc389a4",
+      "name": "Read 100 Factors",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Start').first().json || {});\nconst catalog = $input.all().map(function (i) { return i.json; }).filter(function (r) { return r && r.factor_id; });\nconst known = {}; (ctx.news || []).forEach(function (n) { known[n.url] = 1; });\nconst POS = ['POSITIF', 'POSITIVE', 'HAUSSIER', 'FAVORABLE'];\nconst NEG = ['NEGATIF', 'NÉGATIF', 'NEGATIVE', 'BAISSIER', 'DEFAVORABLE', 'DÉFAVORABLE'];\nconst NEU = ['NEUTRE', 'NEUTRAL'];\nfunction dir(v) { const s = String(v || '').toUpperCase(); if (POS.indexOf(s) >= 0) return 'P'; if (NEG.indexOf(s) >= 0) return 'N'; if (NEU.indexOf(s) >= 0) return 'Z'; return 'U'; }\nconst rank = { 'ÉLEVÉ': 3, 'MOYEN': 2, 'FAIBLE': 1, 'NON VÉRIFIÉ': 0 };\nconst conf = ['NON VÉRIFIÉ', 'FAIBLE', 'MOYEN', 'ÉLEVÉ'];\nconst links = {}; const excluded = [];\nfunction add(fid, entry) { if (!links[fid]) links[fid] = []; links[fid].push(entry); }\n(ctx.events || []).forEach(function (e) {\n  const ids = Array.isArray(e.factor_ids) ? e.factor_ids : String(e.factor_ids || '').split(/[;, ]+/);\n  ids.filter(function (x) { return !!x; }).forEach(function (fid) {\n    if (e.verification_status === 'NON VÉRIFIÉ') { excluded.push(fid + ' <- ' + String(e.title || '').slice(0, 80) + ' (événement non vérifié)'); return; }\n    add(String(fid).toUpperCase(), { kind: 'event', d: dir(e.direction_for_asset), key: e.event_key, title: e.title, rel: e.reliability || 'FAIBLE', prolonged: e.official_duration_category === 'PROLONGÉ', urls: e.source_urls || [], evidence: e.transmission || e.summary || '' });\n  });\n});\n(ctx.ds_factor_assessments || []).forEach(function (a) {\n  const fid = String(a.factor_id || '').toUpperCase(); if (!fid) return;\n  const urls = (a.source_urls || []).filter(function (u) { return known[u]; });\n  const dataRef = String(a.data_reference || '');\n  const macroOk = dataRef.indexOf('FRED:') === 0 && ctx.macro && ctx.macro[dataRef.slice(5)];\n  const mktOk = dataRef === 'MARCHE' && ctx.market && ctx.market.status === 'OK';\n  if (!urls.length && !macroOk && !mktOk) { excluded.push(fid + ' (évaluation sans source vérifiable)'); return; }\n  add(fid, { kind: 'data', d: dir(a.direction_for_asset), key: '', title: dataRef || 'source', rel: urls.length ? 'MOYEN' : 'ÉLEVÉ', prolonged: false, urls: urls, evidence: a.evidence || '' });\n});\nconst counts = { POSITIVE: 0, NEGATIVE: 0, NEUTRAL: 0, UNKNOWN: 0, CONFLICTING: 0 };\nconst groups = {};\nconst assessed = catalog.sort(function (a, b) { return Number(a.factor_num) - Number(b.factor_num); }).map(function (f) {\n  const L = links[f.factor_id] || [];\n  const p = L.filter(function (x) { return x.d === 'P'; }).length; const n = L.filter(function (x) { return x.d === 'N'; }).length; const z = L.filter(function (x) { return x.d === 'Z'; }).length;\n  let status = 'UNKNOWN';\n  if (p && n) status = 'CONFLICTING'; else if (p) status = 'POSITIVE'; else if (n) status = 'NEGATIVE'; else if (z) status = 'NEUTRAL';\n  let best = 0; L.forEach(function (x) { if (rank[x.rel] > best) best = rank[x.rel]; });\n  counts[status]++;\n  if (status === 'POSITIVE' || status === 'NEGATIVE') { const g = f.correlation_group || 'NONE'; groups[g] = (groups[g] || 0) + 1; }\n  const urls = []; L.forEach(function (x) { x.urls.forEach(function (u) { if (urls.indexOf(u) < 0) urls.push(u); }); });\n  return { factor_id: f.factor_id, name: f.name, family: f.family, correlation_group: f.correlation_group, status: status, confidence: L.length ? conf[best] : 'N/A', evidence: L.map(function (x) { return '[' + x.d + '] ' + String(x.title || '').slice(0, 100) + ': ' + String(x.evidence || '').slice(0, 200); }).join(' || ').slice(0, 2000), linked_event_keys: L.filter(function (x) { return x.key; }).map(function (x) { return x.key; }), source_urls: urls, prolonged_support: status === 'POSITIVE' && L.some(function (x) { return x.d === 'P' && x.prolonged; }) };\n});\nconst correlated = Object.keys(groups).filter(function (g) { return g !== 'NONE' && groups[g] > 1; }).map(function (g) { return g + ' (' + groups[g] + ' facteurs)'; });\nctx.factors_assessed = assessed;\nctx.factor_summary = { catalog_size: catalog.length, counts: counts, correlated_groups_warning: correlated, exclusions: excluded.slice(0, 40), note: correlated.length ? 'Plusieurs facteurs d\\'un même groupe de corrélation sont évalués: risque de double comptage dans P1.' : '' };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_08_FACTORS_ENGINE_100: catalog.length ? ('OK (' + catalog.length + ' facteurs, +' + counts.POSITIVE + ' / -' + counts.NEGATIVE + ' / conflit ' + counts.CONFLICTING + ')') : 'ERREUR: catalogue gmi_factors illisible' });\nreturn [{ json: ctx }];"
+      },
+      "id": "5eef1d0f-f92d-47a7-8826-fcbc749726b5",
+      "name": "Assess Factors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Read 100 Factors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read 100 Factors": {
+      "main": [
+        [
+          {
+            "node": "Assess Factors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "150ca269-b7da-4756-afa0-f58b9f6f2d83",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "l0Se16lYEJO6JrSI",
+  "tags": []
+}

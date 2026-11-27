@@ -1,0 +1,354 @@
+{
+  "name": "RESPÈTE MW01 – Brouillon du catalogue de facteurs",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "3fa28be3-9154-4291-a5a8-80a363ebd1d9",
+      "name": "Lancer la génération",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "9F7k6qY1oZIjcrvj",
+          "cachedResultName": "mw_markets"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "catalog_status",
+              "keyValue": "a_generer"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "id": "f8f3291d-67d5-4345-bf6a-515847629857",
+      "name": "Marchés à cataloguer",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        272,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 10 familles x 10 facteurs = 100 facteurs par marché\nconst families = [\n  { id: 'production', label: 'Production' },\n  { id: 'offre_demande', label: 'Offre et demande' },\n  { id: 'climat', label: 'Climat et environnement' },\n  { id: 'reglementation', label: 'Réglementation et politiques publiques' },\n  { id: 'financement', label: 'Financement, monnaie et taux' },\n  { id: 'adoption', label: 'Adoption et usages' },\n  { id: 'infrastructure', label: 'Infrastructure' },\n  { id: 'transport', label: 'Transport et logistique' },\n  { id: 'stocks', label: 'Stocks et réserves' },\n  { id: 'geopolitique', label: 'Géopolitique et sécurité' },\n];\nconst version = 'v1-draft-' + new Date().toISOString().slice(0, 10);\nconst out = [];\nfor (const m of $input.all()) {\n  for (const f of families) {\n    out.push({ json: {\n      market_id: m.json.market_id,\n      market_name: m.json.market_name,\n      market_type: m.json.market_type,\n      family_id: f.id,\n      family_label: f.label,\n      catalog_version: version,\n    } });\n  }\n}\nreturn out;"
+      },
+      "id": "af1712b9-a1a7-4afa-b8c5-16136feeccdd",
+      "name": "Préparer lots par famille",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Marché : {{ $json.market_name }} (type : {{ $json.market_type }})\nFamille de facteurs : {{ $json.family_label }}\n\nRédige exactement 10 facteurs observables et distincts de cette famille, qui peuvent influencer ce marché à l'échelle mondiale (Amériques, Europe, Asie, Afrique, Moyen-Orient).\n\nRéponds uniquement avec un objet JSON de cette forme :\n{\"factors\":[{\"factor_name\":\"...\",\"description\":\"...\",\"positive_if\":\"...\",\"negative_if\":\"...\",\"search_terms\":\"...\",\"info_type\":\"actualite\"}]}\n\nRègles :\n- factor_name : court, en français, unique dans la liste.\n- description : ce que l'on observe concrètement, en une phrase de 25 mots maximum.\n- positive_if et negative_if : 20 mots maximum chacun.\n- positive_if : quel fait observable rendrait ce facteur favorable au marché (soutien de la demande, contrainte d'offre, adoption...).\n- negative_if : quel fait observable le rendrait défavorable au marché.\n- search_terms : 3 à 6 mots-clés de recherche en anglais, séparés par des virgules.\n- info_type : \"actualite\" si le facteur change souvent, \"structurel\" s'il évolue lentement.\n- Aucune prévision de prix, aucun conseil d'achat ou de vente, aucune causalité affirmée.",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "Tu es analyste de marchés pour RESPÈTE. Tu produis un brouillon de catalogue de facteurs qu'un humain validera. Tu réponds toujours en JSON valide."
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 5,
+          "delayBetweenBatches": 0
+        }
+      },
+      "id": "ed737acd-3c72-44e9-99ac-349006effc82",
+      "name": "Rédiger 10 facteurs",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        752,
+        112
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "deepseek-flash",
+        "options": {
+          "maxTokens": 8000,
+          "responseFormat": "json_object",
+          "temperature": 0.3
+        }
+      },
+      "id": "b1a86f0a-acd3-49dc-bec5-0963cb86832b",
+      "name": "DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        832,
+        336
+      ],
+      "credentials": {
+        "deepSeekApi": {
+          "id": "hM7dkivYRhgNBQFW",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const batches = $('Préparer lots par famille').all();\nconst now = new Date().toISOString();\nconst out = [];\n$input.all().forEach((item, i) => {\n  const b = batches[i].json;\n  let factors = Array.isArray(item.json.factors) ? item.json.factors : [];\n  if (!factors.length) try {\n    const raw = String(item.json.text || '').replace(/^\\s*```(json)?/i, '').replace(/```\\s*$/, '');\n    factors = JSON.parse(raw).factors || [];\n  } catch (e) {\n    factors = [];\n  }\n  const valid = factors.filter(f => f && f.factor_name && f.description && f.positive_if && f.negative_if).slice(0, 10);\n  valid.forEach((f, n) => {\n    out.push({ json: {\n      factor_id: b.market_id + '_' + b.family_id + '_' + String(n + 1).padStart(2, '0'),\n      market_id: b.market_id,\n      factor_name: String(f.factor_name),\n      family: b.family_id,\n      description: String(f.description),\n      positive_if: String(f.positive_if),\n      negative_if: String(f.negative_if),\n      search_terms: String(f.search_terms || ''),\n      info_type: f.info_type === 'structurel' ? 'structurel' : 'actualite',\n      status: 'draft',\n      catalog_version: b.catalog_version,\n      generated_date: now,\n    } });\n  });\n});\nreturn out;"
+      },
+      "id": "5da2e717-573e-4a96-9489-dcd8befcf7ae",
+      "name": "Contrôler les facteurs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "d8DoOVBVUOweAsGr",
+          "cachedResultName": "mw_factors"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "factor_id",
+              "keyValue": "={{ $json.factor_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "factor_id": "={{ $json.factor_id }}",
+            "market_id": "={{ $json.market_id }}",
+            "factor_name": "={{ $json.factor_name }}",
+            "family": "={{ $json.family }}",
+            "description": "={{ $json.description }}",
+            "positive_if": "={{ $json.positive_if }}",
+            "negative_if": "={{ $json.negative_if }}",
+            "search_terms": "={{ $json.search_terms }}",
+            "info_type": "={{ $json.info_type }}",
+            "status": "={{ $json.status }}",
+            "catalog_version": "={{ $json.catalog_version }}",
+            "generated_date": "={{ $json.generated_date }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "8d6d597e-a855-415b-8009-dddc72276e68",
+      "name": "Enregistrer brouillon",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1376,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const counts = {};\nfor (const b of $('Préparer lots par famille').all()) counts[b.json.market_id] = 0;\nfor (const f of $('Contrôler les facteurs').all()) counts[f.json.market_id] = (counts[f.json.market_id] || 0) + 1;\nreturn Object.entries(counts).map(([market_id, factor_count]) => ({ json: {\n  market_id,\n  factor_count,\n  catalog_status: factor_count === 100 ? 'brouillon_a_valider' : 'brouillon_incomplet',\n} }));"
+      },
+      "id": "eabeaaf5-3587-4707-ab2a-4864f57759bd",
+      "name": "Bilan par marché",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "9F7k6qY1oZIjcrvj",
+          "cachedResultName": "mw_markets"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "market_id",
+              "keyValue": "={{ $json.market_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "catalog_status": "={{ $json.catalog_status }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "88841ded-befc-41f6-8e45-569990caf2e4",
+      "name": "Marquer marché à valider",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1824,
+        224
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Lancer la génération": {
+      "main": [
+        [
+          {
+            "node": "Marchés à cataloguer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marchés à cataloguer": {
+      "main": [
+        [
+          {
+            "node": "Préparer lots par famille",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer lots par famille": {
+      "main": [
+        [
+          {
+            "node": "Rédiger 10 facteurs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rédiger 10 facteurs": {
+      "main": [
+        [
+          {
+            "node": "Contrôler les facteurs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Rédiger 10 facteurs",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contrôler les facteurs": {
+      "main": [
+        [
+          {
+            "node": "Enregistrer brouillon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enregistrer brouillon": {
+      "main": [
+        [
+          {
+            "node": "Bilan par marché",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan par marché": {
+      "main": [
+        [
+          {
+            "node": "Marquer marché à valider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b5bcd361-7bf5-47c0-9c52-c466b972b811",
+  "meta": {
+    "instanceId": "d81bec9fa15c288821fb6c9eb2225a01613eba32e21440a5a40de044095a9609"
+  },
+  "nodeGroups": [
+    {
+      "id": "2dec7208-8e0c-46d7-a5f3-cc3b4ef2fb7c",
+      "name": "Choisir les marchés",
+      "nodeIds": [
+        "f8f3291d-67d5-4345-bf6a-515847629857",
+        "af1712b9-a1a7-4afa-b8c5-16136feeccdd"
+      ],
+      "description": "Prend un seul marché au statut à générer par exécution et prépare ses 10 familles de facteurs"
+    },
+    {
+      "id": "14a775d4-e744-4be0-be01-91f36fba6b58",
+      "name": "Rédiger les facteurs",
+      "nodeIds": [
+        "ed737acd-3c72-44e9-99ac-349006effc82",
+        "b1a86f0a-acd3-49dc-bec5-0963cb86832b",
+        "5da2e717-573e-4a96-9489-dcd8befcf7ae"
+      ],
+      "description": "Demande 10 facteurs par famille puis écarte les réponses incomplètes ou mal formées"
+    },
+    {
+      "id": "8b9b047d-89f1-42c6-9181-8b1ce5654649",
+      "name": "Enregistrer le brouillon",
+      "nodeIds": [
+        "8d6d597e-a855-415b-8009-dddc72276e68",
+        "eabeaaf5-3587-4707-ab2a-4864f57759bd",
+        "88841ded-befc-41f6-8e45-569990caf2e4"
+      ],
+      "description": "Stocke les facteurs en brouillon, sans écraser les doublons, et marque chaque marché à valider"
+    }
+  ],
+  "id": "8ed1ct4jn6b0pw9e",
+  "tags": []
+}

@@ -1,0 +1,57 @@
+{
+  "name": "GMI_06_SOURCE_VERIFICATION",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "492ec53c-05ff-4953-9e95-bde3d6a0e151",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst TIER_A = ['reuters', 'bloomberg', 'financial times', 'ft.com', 'wsj', 'wall street journal', 'apnews', 'associated press', 'afp', 'federalreserve.gov', 'ecb.europa.eu', 'imf.org', 'worldbank.org', 'opec.org', 'iea.org', 'eia.gov', 'usda.gov', 'icco.org', 'bis.org', '.gov', '.gouv.', 'europa.eu', 'cmegroup', 'lme.com', 'stlouisfed', 'fred'];\nconst TIER_B = ['cnbc', 'marketwatch', 'economist', 'nytimes', 'new york times', 'guardian', 'lesechos', 'les echos', 'lemonde', 'le monde', 'bbc', 'aljazeera', 'al jazeera', 'nikkei', 'investing.com', 'kitco', 'mining.com', 'oilprice', 'spglobal', 's&p global', 'argus', 'barron', 'yahoo', 'forbes', 'business insider', 'agence ecofin', 'jeune afrique', 'fortune', 'axios', 'politico', 'dw.com', 'france24', 'rfi'];\nconst WIRES = ['reuters', 'apnews', 'associated press', 'afp'];\nfunction key(n) { return String((n.source || '') + ' ' + (n.url || '')).toLowerCase(); }\nfunction tier(n) { const k = key(n); if (!n.url && !n.source) return 'NON VÉRIFIÉ'; if (TIER_A.some(function (t) { return k.indexOf(t) >= 0; })) return 'ÉLEVÉ'; if (TIER_B.some(function (t) { return k.indexOf(t) >= 0; })) return 'MOYEN'; return 'FAIBLE'; }\nfunction outlet(n) { const s = String(n.source || '').toLowerCase().trim(); if (s && s !== 'web' && s !== 'google news') return s.replace(/^www\\./, ''); return String(n.url || '').split('/')[2] || 'inconnu'; }\nfunction norm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim(); }\nconst RUMOR = /(rumou?r|reportedly|unconfirmed|sources say|people familiar|selon des sources|non confirm|pourrait|could|may consider|envisage)/i;\nconst news = (ctx.news || []).map(function (n) { const o = Object.assign({}, n); o.reliability = tier(n); o.outlet = outlet(n); o.is_rumor = RUMOR.test(String(n.title || '') + ' ' + String(n.content || '')); o.is_wire = WIRES.some(function (w) { return key(n).indexOf(w) >= 0; }); return o; });\nconst byUrl = {}; news.forEach(function (n) { byUrl[n.url] = n; });\nctx.news = news;\nconst rank = { 'ÉLEVÉ': 3, 'MOYEN': 2, 'FAIBLE': 1, 'NON VÉRIFIÉ': 0 };\nctx.raw_items = (ctx.raw_items || []).map(function (r) { const n = byUrl[r.url]; return Object.assign({}, r, { title: r.title || (n && n.title) || '', reliability: n ? n.reliability : (r.reliability || 'NON VÉRIFIÉ'), verification_status: n ? (n.is_rumor ? 'RUMEUR / NON CONFIRMÉ' : 'COLLECTÉ') : 'COLLECTÉ' }); });\nlet checked = 0; let unverified = 0;\nctx.events = (ctx.events || []).map(function (e) {\n  const o = Object.assign({}, e); checked++;\n  const urls = (o.source_urls || []).filter(function (u) { return !!u; });\n  const known = urls.filter(function (u) { return !!byUrl[u]; });\n  const foreign = urls.filter(function (u) { return !byUrl[u]; });\n  const notes = [];\n  if (foreign.length) notes.push(foreign.length + ' lien(s) absent(s) de la collecte - ignoré(s)');\n  const srcs = known.map(function (u) { return byUrl[u]; });\n  const outlets = {}; const titleKeys = {}; let wireCount = 0;\n  srcs.forEach(function (n) { outlets[n.outlet] = 1; titleKeys[norm(n.title).slice(0, 60)] = 1; if (n.is_wire) wireCount++; });\n  let independent = Math.min(Object.keys(outlets).length, Object.keys(titleKeys).length);\n  if (wireCount > 0 && Object.keys(titleKeys).length === 1 && independent > 1) { notes.push('Reprises probables d\\'une même dépêche - comptées une fois'); independent = 1; }\n  let best = 0; srcs.forEach(function (n) { if (rank[n.reliability] > best) best = rank[n.reliability]; });\n  const rumor = srcs.length > 0 && srcs.every(function (n) { return n.is_rumor; });\n  let reliability = 'NON VÉRIFIÉ'; let status = 'NON VÉRIFIÉ';\n  if (srcs.length) {\n    if (best === 3 && independent >= 2) reliability = 'ÉLEVÉ'; else if (best === 3 || (best === 2 && independent >= 2)) reliability = 'MOYEN'; else reliability = 'FAIBLE';\n    status = independent >= 2 && best >= 2 ? 'CONFIRMÉ' : (best >= 2 ? 'PARTIELLEMENT CONFIRMÉ' : 'NON CONFIRMÉ');\n    if (rumor) { status = 'RUMEUR / NON CONFIRMÉ'; if (reliability === 'ÉLEVÉ') reliability = 'MOYEN'; notes.push('Formulation conditionnelle ou rumeur dans toutes les sources'); }\n  } else { unverified++; notes.push('Aucune source collectée ne soutient cet événement'); }\n  o.source_urls = known;\n  o.independent_confirmations = independent;\n  o.reliability = reliability;\n  o.verification_status = status;\n  o.verification_notes = notes.join(' | ');\n  o.sources_detail = srcs.map(function (n) { return { outlet: n.outlet, url: n.url, published_at: n.published_at, reliability: n.reliability }; });\n  return o;\n});\nconst dist = { 'ÉLEVÉ': 0, 'MOYEN': 0, 'FAIBLE': 0, 'NON VÉRIFIÉ': 0 };\nnews.forEach(function (n) { dist[n.reliability]++; });\nctx.source_verification = { news_by_reliability: dist, events_checked: checked, events_unverified: unverified, rules: 'Fiabilité = qualité de la meilleure source + confirmations indépendantes (médias distincts, reprises de dépêche comptées une fois). Liens non présents dans la collecte ignorés.' };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_06_SOURCE_VERIFICATION: 'OK (' + news.length + ' sources notées, ' + checked + ' événements vérifiés, ' + unverified + ' non vérifiés)' });\nreturn [{ json: ctx }];"
+      },
+      "id": "6bff4a67-257a-4925-82e7-12a82c984a86",
+      "name": "Score And Cross-Check Sources",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Score And Cross-Check Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "2cb35c20-9722-471a-8a21-fae0401cec72",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "bIzR5YAuhho8nDKI",
+  "tags": []
+}

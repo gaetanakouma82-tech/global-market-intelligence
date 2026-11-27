@@ -1,0 +1,498 @@
+{
+  "name": "GMI_15_DATA_STORAGE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "ae5808c4-157f-4ade-8a42-790b3200da3b",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json || {};\nconst now = new Date().toISOString();\nconst day = now.slice(0, 10);\nconst rid = ctx.request_id || ('GMI-' + Date.now());\nconst isTest = ctx.is_test === true;\nconst asset = (ctx.asset_info && ctx.asset_info.key) || ctx.asset || 'UNKNOWN';\nfunction js(v, max) { let s = ''; try { s = JSON.stringify(v === undefined ? null : v); } catch (e) { s = '\"NON SERIALISABLE\"'; } return s.length > (max || 60000) ? s.slice(0, max || 60000) : s; }\nfunction str(v, max) { const s = v === undefined || v === null ? '' : String(v); return s.length > (max || 4000) ? s.slice(0, max || 4000) : s; }\nconst report = ctx.report || {};\nconst tech = Object.assign({}, ctx.technical || {});\ndelete tech.series;\nconst analysisRows = [];\nif (ctx.intent === 'ANALYSE' || ctx.report) {\n  analysisRows.push({\n    request_id: rid, asset: asset, question: str(ctx.question, 2000), intent: str(ctx.intent), status: str(report.status || 'TERMINE'),\n    p1_json: js(ctx.p1p2 ? ctx.p1p2.p1 : null), p2_json: js(ctx.p1p2 ? ctx.p1p2.p2 : null), technical_json: js(tech),\n    historical_json: js(ctx.historical || null), synthesis_json: js(report.synthesis || null), sources_json: js(report.sources || []),\n    module_status_json: js(ctx.module_status || {}), produced_at: now, is_test: isTest\n  });\n}\nconst reportRows = [];\nif (report.markdown) {\n  reportRows.push({ report_key: rid + '_ANALYSE', request_id: rid, asset: asset, report_type: str(report.type || 'ANALYSE'), period: str(ctx.horizon_days ? ctx.horizon_days + ' jours' : ''), report_markdown: str(report.markdown, 60000), report_json: js(report.json || {}), produced_at: now, is_test: isTest });\n}\nconst eventRows = (ctx.events || []).slice(0, 50).map(function (e) {\n  return {\n    event_key: str(e.event_key), request_id: rid, title: str(e.title, 500), summary: str(e.summary, 2000), event_date: str(e.event_date), published_at: str(e.published_at),\n    asset: asset, markets: str(Array.isArray(e.markets) ? e.markets.join(';') : e.markets), region: str(e.region), factor_ids: str(Array.isArray(e.factor_ids) ? e.factor_ids.join(';') : e.factor_ids),\n    direction_for_asset: str(e.direction_for_asset), transmission: str(e.transmission, 1000), confidence: str(e.confidence), reliability: str(e.reliability),\n    verification_status: str(e.verification_status), independent_confirmations: Number(e.independent_confirmations || 0), source_urls: str((e.source_urls || []).join(' '), 3000),\n    official_duration_text: str(e.official_duration_text, 500), official_duration_days: Number(e.official_duration_days || 0), official_duration_category: str(e.official_duration_category),\n    impact_duration_category: str(e.impact_duration_category), duration_evidence: str(e.duration_evidence, 1000), contradictions: str(e.contradictions, 1000), is_test: isTest\n  };\n});\nconst rawRows = (ctx.raw_items || []).slice(0, 60).map(function (r) {\n  return { item_key: str(r.item_key), request_id: rid, provider: str(r.provider), source: str(r.source), title: str(r.title, 500), url: str(r.url, 1000), published_at: str(r.published_at), collected_at: str(r.collected_at || now), content: str(r.content, 3000), layer: str(r.layer), region: str(r.region), markets: str(r.markets), reliability: str(r.reliability), verification_status: str(r.verification_status), is_test: isTest };\n});\nconst assessmentRows = (ctx.factors_assessed || []).filter(function (f) { return f.status && f.status !== 'UNKNOWN'; }).map(function (f) {\n  return { assessment_key: rid + '_' + f.factor_id, request_id: rid, asset: asset, factor_id: str(f.factor_id), status: str(f.status), confidence: str(f.confidence), evidence: str(f.evidence, 2000), linked_event_keys: str((f.linked_event_keys || []).join(';')), source_urls: str((f.source_urls || []).join(' '), 2000), prolonged_support: f.prolonged_support === true, is_test: isTest };\n});\nconst usageRows = (ctx.usage || []).map(function (u) {\n  return { day: day, logged_at: now, request_id: rid, provider: str(u.provider), module: str(u.module), calls: Number(u.calls || 0), status: str(u.status), tokens_in: Number(u.tokens_in || 0), tokens_out: Number(u.tokens_out || 0), message: str(u.message, 1000) };\n});\nconst studyRows = ((ctx.historical && ctx.historical.studies) || []).map(function (s) {\n  return { study_key: rid + '_' + str(s.phenomenon_code || s.phenomenon), request_id: rid, asset: asset, phenomenon: str(s.phenomenon, 500), condition_text: str(s.condition_text, 1000), outcome_text: str(s.outcome_text, 1000), horizon_days: Number(s.horizon_days || 0), period: str(s.period), n_obs: Number(s.n_obs || 0), frequency: Number(s.frequency || 0), ci_low: Number(s.ci_low || 0), ci_high: Number(s.ci_high || 0), oos_n_obs: Number(s.oos_n_obs || 0), oos_frequency: Number(s.oos_frequency || 0), status: str(s.status), limits: str(s.limits, 1000), is_test: isTest };\n});\nreturn [{ json: { request_id: rid, analysis_rows: analysisRows, report_rows: reportRows, event_rows: eventRows, raw_rows: rawRows, assessment_rows: assessmentRows, usage_rows: usageRows, study_rows: studyRows } }];"
+      },
+      "id": "673ee8d0-ac19-4046-a15c-678672c0d006",
+      "name": "Build Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "analysis_rows",
+        "options": {}
+      },
+      "id": "6cde435f-b72a-4b92-a639-f6ac2a9faf5f",
+      "name": "Split Analyses",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "BrAcNiwD48os5NZp",
+          "cachedResultName": "gmi_analyses"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "52fcd201-ca43-4e17-9259-0107aa17797d",
+      "name": "Save Analyses",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        128
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "report_rows",
+        "options": {}
+      },
+      "id": "5725b161-ad16-44cc-86fc-998786fe4827",
+      "name": "Split Reports",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "svOu3XODdtPj1Rt1",
+          "cachedResultName": "gmi_reports"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d90a69b3-aa9c-430d-ba9d-237fbdff5cce",
+      "name": "Save Reports",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "event_rows",
+        "options": {}
+      },
+      "id": "ce94f700-8a95-4746-a6bf-2488e27a00a0",
+      "name": "Split Events",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "JFxWi6Pdcjiou0RR",
+          "cachedResultName": "gmi_events"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "event_key",
+              "keyValue": "={{ $json.event_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "8f6285ba-78b6-41ed-b0b1-e735e79d2882",
+      "name": "Upsert Events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        512
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "raw_rows",
+        "options": {}
+      },
+      "id": "fc788c52-873a-4c83-870b-8004f9deec1b",
+      "name": "Split Raw Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "VeUJUFKjatfxpE2s",
+          "cachedResultName": "gmi_raw_items"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "item_key",
+              "keyValue": "={{ $json.item_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c2aa0142-2ba6-43bd-9fb9-428068f9c820",
+      "name": "Upsert Raw Items",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        704
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "assessment_rows",
+        "options": {}
+      },
+      "id": "a43681a9-76d6-47b7-8fad-12795666eaf8",
+      "name": "Split Factor Assessments",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "p9aQTxvJELahxxmI",
+          "cachedResultName": "gmi_factor_assessments"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a5399c9e-4ac2-4952-acb6-ca3ca1788b7d",
+      "name": "Save Factor Assessments",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        896
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "usage_rows",
+        "options": {}
+      },
+      "id": "a505e7b2-5e99-42fa-801a-0782f2de13fa",
+      "name": "Split Usage",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TfWaERBBrCXSrPhD",
+          "cachedResultName": "gmi_usage"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ec693148-d220-4bc4-8421-832ace0ec147",
+      "name": "Save Usage",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1088
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "study_rows",
+        "options": {}
+      },
+      "id": "ea95f991-a411-446b-892a-0a0cf8edc268",
+      "name": "Split Historical Studies",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        496,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "9WDO531rhLUsEwIa",
+          "cachedResultName": "gmi_historical_studies"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5e8d0061-3cdf-488c-9273-12ec354226ee",
+      "name": "Save Historical Studies",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1280
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Build Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Records": {
+      "main": [
+        [
+          {
+            "node": "Split Analyses",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Reports",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Events",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Raw Items",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Factor Assessments",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Usage",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Historical Studies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Analyses": {
+      "main": [
+        [
+          {
+            "node": "Save Analyses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Reports": {
+      "main": [
+        [
+          {
+            "node": "Save Reports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Events": {
+      "main": [
+        [
+          {
+            "node": "Upsert Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Raw Items": {
+      "main": [
+        [
+          {
+            "node": "Upsert Raw Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Factor Assessments": {
+      "main": [
+        [
+          {
+            "node": "Save Factor Assessments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Usage": {
+      "main": [
+        [
+          {
+            "node": "Save Usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Historical Studies": {
+      "main": [
+        [
+          {
+            "node": "Save Historical Studies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "248a840b-4daa-41b2-bc8f-3619e60c1c1d",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "38a62add-195b-4592-8fd8-0e7a2b6a481c",
+      "name": "Archive analysis results",
+      "nodeIds": [
+        "673ee8d0-ac19-4046-a15c-678672c0d006",
+        "6cde435f-b72a-4b92-a639-f6ac2a9faf5f",
+        "52fcd201-ca43-4e17-9259-0107aa17797d",
+        "5725b161-ad16-44cc-86fc-998786fe4827",
+        "d90a69b3-aa9c-430d-ba9d-237fbdff5cce",
+        "ce94f700-8a95-4746-a6bf-2488e27a00a0",
+        "8f6285ba-78b6-41ed-b0b1-e735e79d2882",
+        "fc788c52-873a-4c83-870b-8004f9deec1b",
+        "c2aa0142-2ba6-43bd-9fb9-428068f9c820",
+        "a43681a9-76d6-47b7-8fad-12795666eaf8",
+        "a5399c9e-4ac2-4952-acb6-ca3ca1788b7d",
+        "a505e7b2-5e99-42fa-801a-0782f2de13fa",
+        "ec693148-d220-4bc4-8421-832ace0ec147",
+        "ea95f991-a411-446b-892a-0a0cf8edc268",
+        "5e8d0061-3cdf-488c-9273-12ec354226ee"
+      ],
+      "description": "Takes one finished analysis and files it into seven history tables: analysis, report, events, sources, factors, usage, studies"
+    }
+  ],
+  "id": "WFBSgSpWoVrnWqeu",
+  "tags": []
+}

@@ -1,0 +1,611 @@
+{
+  "name": "GMI_02_COLLECTE_FINANCIERE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "dd29bf31-62f3-4f1f-be3a-ea8921b0d64c",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst a = ctx.asset_info || {};\nconst src = a.market || { provider: 'none', reason: 'ACTIF NON RECONNU - aucune source de prix' };\nconst q = ctx.quota || {};\nconst s = ctx.settings || {};\nconst f = Object.assign({}, src);\nf.route = src.provider === 'alphavantage' ? 'alphavantage' : (src.provider === 'fred' ? 'fred' : ((src.provider === 'coingecko' || src.provider === 'frankfurter') ? 'public' : 'none'));\nif (f.route === 'alphavantage' && q.alphavantage_ok === false) { f.route = 'none'; f.reason = 'QUOTA JOURNALIER ALPHA VANTAGE ATTEINT'; }\nif (f.route === 'fred' && q.fred_ok === false) { f.route = 'none'; f.reason = 'QUOTA JOURNALIER FRED ATTEINT'; }\nconst d = new Date(Date.now() - 420 * 86400000).toISOString().slice(0, 10);\nif (src.provider === 'coingecko') f.url = 'https://api.coingecko.com/api/v3/coins/' + src.id + '/market_chart?vs_currency=usd&days=365&interval=daily';\nif (src.provider === 'frankfurter') f.url = 'https://api.frankfurter.app/' + d + '..?from=' + src.from + '&to=' + src.to;\nif (src.provider === 'alphavantage') f.url = 'https://www.alphavantage.co/query?' + src.query;\nif (src.provider === 'fred') f.url = 'https://api.stlouisfed.org/fred/series/observations?series_id=' + src.series_id + '&file_type=json&sort_order=asc&observation_start=2000-01-01';\nf.cache_key = 'MKT_' + (a.key || 'UNKNOWN') + '_' + (src.provider || 'none');\nf.ttl = Number(s.cache_ttl_market_minutes || 720);\nctx.fetch = f;\nreturn [{ json: ctx }];"
+      },
+      "id": "7d193b04-4703-4fb5-9009-60e1fb76bcc5",
+      "name": "Plan Market Fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FqMGw1rVlssTBlT4",
+          "cachedResultName": "gmi_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "cache_key",
+              "keyValue": "={{ $json.fetch.cache_key }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "updatedAt"
+      },
+      "id": "48cf4676-082e-41b8-9e50-187532efe445",
+      "name": "Read Cache",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        560
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Plan Market Fetch').first().json);\nconst f = Object.assign({}, ctx.fetch || {});\nconst rows = $input.all().map(function (i) { return i.json; }).filter(function (r) { return r && r.cache_key; });\nif (rows.length && !ctx.force_refresh) {\n  const r = rows[0];\n  const age = (Date.now() - new Date(r.fetched_at).getTime()) / 60000;\n  if (r.status === 'OK' && age < Number(r.ttl_minutes || f.ttl)) {\n    try { const m = JSON.parse(r.payload_json); m.from_cache = true; m.cache_age_minutes = Math.round(age); ctx.market = m; f.route = 'cache'; } catch (e) {}\n  } else if (r.status === 'OK') { ctx.stale_cache = r.payload_json; ctx.stale_cache_age_minutes = Math.round(age); }\n}\nctx.fetch = f;\nreturn [{ json: ctx }];"
+      },
+      "id": "d0fc966d-b149-440b-8784-50998977066e",
+      "name": "Use Cache?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fetch.route }}",
+                    "rightValue": "cache",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "cache"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fetch.route }}",
+                    "rightValue": "alphavantage",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "alphavantage"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fetch.route }}",
+                    "rightValue": "fred",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "fred"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.fetch.route }}",
+                    "rightValue": "public",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "public"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "none"
+        }
+      },
+      "id": "1ce6cdbf-6052-4385-83f8-49643849d42c",
+      "name": "Route By Provider",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        944,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json);\ndelete ctx.fetch; delete ctx.stale_cache;\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_02_COLLECTE_FINANCIERE: 'OK (cache, ' + (ctx.market.cache_age_minutes || 0) + ' min)' });\nreturn [{ json: ctx }];"
+      },
+      "id": "a1fc288b-4d2c-40ff-9261-603765eecf76",
+      "name": "Return Cached Market Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.fetch.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "6cefb6c9-4a13-4ff0-9aad-4ce80296d9c6",
+      "name": "Fetch Alpha Vantage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        192
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Use Cache?').first().json);\nconst f = ctx.fetch || {};\nconst a = ctx.asset_info || {};\nconst r = ($input.first() && $input.first().json) || {};\nlet series = []; let err = '';\nfunction num(v) { const n = parseFloat(v); return isNaN(n) ? null : n; }\nif (f.route === 'none') err = f.reason || 'AUCUNE SOURCE DE PRIX';\nelse if (r.error) err = typeof r.error === 'string' ? r.error : (r.error.message || JSON.stringify(r.error));\nelse if (r.Note || r.Information) err = 'ALPHA VANTAGE: ' + (r.Note || r.Information);\nelse if (r['Error Message']) err = 'ALPHA VANTAGE: ' + r['Error Message'];\nelse if (r.error_message) err = 'FRED: ' + r.error_message;\nelse {\n  if (f.parser === 'av_commodity') (r.data || []).forEach(function (d) { const v = num(d.value); if (v !== null) series.push({ date: d.date, close: v }); });\n  else if (f.parser === 'av_timeseries' || f.parser === 'av_fx') {\n    const key = Object.keys(r).find(function (k) { return k.indexOf('Time Series') === 0; });\n    const ts = r[key] || {};\n    Object.keys(ts).forEach(function (d) { const o = ts[d]; series.push({ date: d, open: num(o['1. open']), high: num(o['2. high']), low: num(o['3. low']), close: num(o['4. close']), volume: num(o['5. volume']) }); });\n  }\n  else if (f.parser === 'fred') (r.observations || []).forEach(function (o) { const v = num(o.value); if (v !== null) series.push({ date: o.date, close: v }); });\n  else if (f.parser === 'coingecko') {\n    const byDay = {};\n    (r.prices || []).forEach(function (p) { byDay[new Date(p[0]).toISOString().slice(0, 10)] = p[1]; });\n    const vols = {};\n    (r.total_volumes || []).forEach(function (p) { vols[new Date(p[0]).toISOString().slice(0, 10)] = p[1]; });\n    Object.keys(byDay).forEach(function (d) { series.push({ date: d, close: byDay[d], volume: vols[d] || null }); });\n  }\n  else if (f.parser === 'frankfurter') { const rates = r.rates || {}; Object.keys(rates).forEach(function (d) { const v = num(rates[d][f.to]); if (v !== null) series.push({ date: d, close: v }); }); }\n}\nseries = series.filter(function (p) { return p.close !== null && p.date; }).sort(function (x, y) { return x.date < y.date ? -1 : (x.date > y.date ? 1 : 0); });\nconst seen = {}; series = series.filter(function (p) { if (seen[p.date]) return false; seen[p.date] = 1; return true; });\nif (series.length > 600) series = series.slice(series.length - 600);\nif (!series.length && !err) err = 'SERIE DE PRIX VIDE';\nlet market = { status: series.length ? 'OK' : 'INDISPONIBLE', provider: f.label || f.provider, symbol: f.symbol || a.key, frequency: f.frequency || 'daily', unit: f.unit || '', note: f.note || '', series: series, points: series.length, last: series.length ? series[series.length - 1] : null, first_date: series.length ? series[0].date : null, error: err, fetched_at: new Date().toISOString(), from_cache: false };\nlet usedStale = false;\nif (market.status !== 'OK' && ctx.stale_cache) { try { const m = JSON.parse(ctx.stale_cache); m.from_cache = true; m.stale = true; m.error = 'DONNEES PERIMEES (cache ' + ctx.stale_cache_age_minutes + ' min) - echec actualisation: ' + err; market = m; usedStale = true; } catch (e) {} }\nconst usage = (ctx.usage || []).slice();\nconst provName = f.provider === 'alphavantage' ? 'Alpha Vantage' : (f.provider === 'fred' ? 'FRED' : (f.provider === 'coingecko' ? 'CoinGecko' : (f.provider === 'frankfurter' ? 'Frankfurter' : '')));\nif (f.route !== 'none' && provName) {\n  const low = String(err).toLowerCase();\n  usage.push({ provider: provName, module: 'GMI_02_COLLECTE_FINANCIERE', calls: 1, status: err ? ((low.indexOf('credential') >= 0 || low.indexOf('api key') >= 0 || low.indexOf('apikey') >= 0 || low.indexOf('api_key') >= 0) ? 'CONFIGURATION REQUISE' : 'ERREUR') : 'OK', tokens_in: 0, tokens_out: 0, message: String(err).slice(0, 300) });\n}\nctx.usage = usage;\nctx.market = market;\nctx.cache_row = { cache_key: f.cache_key, provider: provName || 'none', asset: a.key || 'UNKNOWN', payload_json: JSON.stringify(market), fetched_at: market.fetched_at, ttl_minutes: f.ttl, status: market.status };\nctx.cache_writable = market.status === 'OK' && !usedStale;\nreturn [{ json: ctx }];"
+      },
+      "id": "4d85b7b5-cc93-4a46-8c51-a6ca9dfc84c2",
+      "name": "Normalize Series",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.fetch.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "921d487c-5eaa-4fba-b4db-ec11daf0b5d3",
+      "name": "Fetch FRED Prices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        384
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.fetch.url }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "3792eb10-2eba-4614-8d17-e36674704318",
+      "name": "Fetch Public Prices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        576
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.cache_writable }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8cc7820f-4da1-47b0-8b3a-2c116ee9c487",
+      "name": "Fresh Data To Cache?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FqMGw1rVlssTBlT4",
+          "cachedResultName": "gmi_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "cache_key",
+              "keyValue": "={{ $json.cache_row.cache_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "cache_key": "={{ $json.cache_row.cache_key }}",
+            "provider": "={{ $json.cache_row.provider }}",
+            "asset": "={{ $json.cache_row.asset }}",
+            "payload_json": "={{ $json.cache_row.payload_json }}",
+            "fetched_at": "={{ $json.cache_row.fetched_at }}",
+            "ttl_minutes": "={{ $json.cache_row.ttl_minutes }}",
+            "status": "={{ $json.cache_row.status }}"
+          },
+          "schema": [
+            {
+              "id": "cache_key",
+              "displayName": "cache_key",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "asset",
+              "displayName": "asset",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "payload_json",
+              "displayName": "payload_json",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "ttl_minutes",
+              "displayName": "ttl_minutes",
+              "type": "number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c03b7c14-764d-49b4-97e0-f8fb0c49ea42",
+      "name": "Save Cache",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1472,
+        608
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Normalize Series').first().json);\nconst m = ctx.market || {};\ndelete ctx.fetch; delete ctx.stale_cache; delete ctx.cache_row; delete ctx.cache_writable;\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_02_COLLECTE_FINANCIERE: m.status === 'OK' ? ('OK (' + m.provider + ', ' + m.points + ' points)') : ('INDISPONIBLE: ' + (m.error || '')) });\nreturn [{ json: ctx }];"
+      },
+      "id": "80773419-2204-40c8-a3e6-fab14b74cbac",
+      "name": "Return Market Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        688
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Plan Market Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Market Fetch": {
+      "main": [
+        [
+          {
+            "node": "Read Cache",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Cache": {
+      "main": [
+        [
+          {
+            "node": "Use Cache?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Cache?": {
+      "main": [
+        [
+          {
+            "node": "Route By Provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route By Provider": {
+      "main": [
+        [
+          {
+            "node": "Return Cached Market Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Alpha Vantage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch FRED Prices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Public Prices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Series",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Alpha Vantage": {
+      "main": [
+        [
+          {
+            "node": "Normalize Series",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Series": {
+      "main": [
+        [
+          {
+            "node": "Fresh Data To Cache?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch FRED Prices": {
+      "main": [
+        [
+          {
+            "node": "Normalize Series",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Public Prices": {
+      "main": [
+        [
+          {
+            "node": "Normalize Series",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fresh Data To Cache?": {
+      "main": [
+        [
+          {
+            "node": "Save Cache",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Market Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Cache": {
+      "main": [
+        [
+          {
+            "node": "Return Market Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5073c615-2caa-46ac-ae54-241966b129f6",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "616ce1fb-736f-415f-aef4-294fe6ce0812",
+      "name": "Check price cache",
+      "nodeIds": [
+        "7d193b04-4703-4fb5-9009-60e1fb76bcc5",
+        "48cf4676-082e-41b8-9e50-187532efe445",
+        "d0fc966d-b149-440b-8784-50998977066e",
+        "1ce6cdbf-6052-4385-83f8-49643849d42c"
+      ],
+      "description": "Works out which free price source fits the asset, reuses recent prices if still fresh, otherwise picks the provider to call"
+    },
+    {
+      "id": "d7f268e0-250d-4969-a68e-356f4d48cbe6",
+      "name": "Clean, store and return prices",
+      "nodeIds": [
+        "4d85b7b5-cc93-4a46-8c51-a6ca9dfc84c2",
+        "8cc7820f-4da1-47b0-8b3a-2c116ee9c487",
+        "c03b7c14-764d-49b4-97e0-f8fb0c49ea42",
+        "80773419-2204-40c8-a3e6-fab14b74cbac"
+      ],
+      "description": "Converts every provider format into one clean series, caches fresh prices, then hands them back with source and status"
+    }
+  ],
+  "id": "Ws1A0TY20b42qeip",
+  "tags": []
+}

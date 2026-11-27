@@ -1,0 +1,57 @@
+{
+  "name": "GMI_11_CONTRADICTION_ENGINE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "8f3f2ef5-fd98-43ba-9cde-440ba3031e88",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst list = [];\n(ctx.ds_contradictions || []).forEach(function (x) {\n  list.push({ type: 'SOURCES', origin: 'DeepSeek', subject: String(x.subject || '').slice(0, 200), versions: (x.versions || []).slice(0, 4), source_urls: x.source_urls || [], status: 'NON TRANCHÉ', note: x.note || '' });\n});\n(ctx.factors_assessed || []).filter(function (f) { return f.status === 'CONFLICTING'; }).forEach(function (f) {\n  list.push({ type: 'FACTEUR', origin: 'GMI_08', subject: f.factor_id + ' ' + f.name, versions: [String(f.evidence || '').slice(0, 400)], source_urls: f.source_urls, status: 'NON TRANCHÉ', note: 'Événements de sens opposé rattachés au même facteur' });\n});\nconst fs = ctx.factor_summary && ctx.factor_summary.counts ? ctx.factor_summary.counts : null;\nconst t = ctx.technical || {};\nif (fs && t.status === 'OK') {\n  const net = fs.POSITIVE - fs.NEGATIVE;\n  if (net >= 2 && t.trend === 'BAISSIÈRE') list.push({ type: 'FONDAMENTAL_VS_TECHNIQUE', origin: 'GMI_11', subject: 'Facteurs majoritairement favorables mais tendance de prix baissière', versions: ['Facteurs +' + fs.POSITIVE + ' / -' + fs.NEGATIVE, 'Tendance ' + t.trend + ', perf 20p ' + (t.returns_pct ? t.returns_pct.r20 : 'n/d') + '%'], source_urls: [], status: 'À INTERPRÉTER', note: 'Le marché peut anticiper autre chose, ou les informations sont déjà intégrées.' });\n  if (net <= -2 && t.trend === 'HAUSSIÈRE') list.push({ type: 'FONDAMENTAL_VS_TECHNIQUE', origin: 'GMI_11', subject: 'Facteurs majoritairement défavorables mais tendance de prix haussière', versions: ['Facteurs +' + fs.POSITIVE + ' / -' + fs.NEGATIVE, 'Tendance ' + t.trend], source_urls: [], status: 'À INTERPRÉTER', note: '' });\n}\nconst byTitle = {};\n(ctx.events || []).forEach(function (e) { (Array.isArray(e.factor_ids) ? e.factor_ids : []).forEach(function (fid) { const k = fid; if (!byTitle[k]) byTitle[k] = []; byTitle[k].push(e); }); });\n(ctx.events || []).filter(function (e) { return e.contradictions; }).forEach(function (e) {\n  list.push({ type: 'ÉVÉNEMENT', origin: 'DeepSeek', subject: String(e.title || '').slice(0, 200), versions: [String(e.contradictions).slice(0, 500)], source_urls: e.source_urls || [], status: 'NON TRANCHÉ', note: 'Fiabilité: ' + e.reliability });\n});\n(ctx.events || []).filter(function (e) { return e.temporal_notes && e.temporal_notes.indexOf('non retenue') >= 0; }).forEach(function (e) {\n  list.push({ type: 'DURÉE', origin: 'GMI_07', subject: String(e.title || '').slice(0, 200), versions: [e.temporal_notes], source_urls: e.source_urls || [], status: 'DURÉE NON ÉTABLIE', note: '' });\n});\nctx.contradictions = list;\nctx.contradiction_summary = { total: list.length, by_type: list.reduce(function (acc, x) { acc[x.type] = (acc[x.type] || 0) + 1; return acc; }, {}), rule: 'Aucune version n\\'est choisie arbitrairement: toutes les contradictions restent visibles dans le rapport.' };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_11_CONTRADICTION_ENGINE: 'OK (' + list.length + ' contradictions)' });\nreturn [{ json: ctx }];"
+      },
+      "id": "745cb584-a740-426c-a839-4a2e7a41e26a",
+      "name": "Detect Contradictions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Detect Contradictions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "ad91dac3-525a-4d58-b898-3b144f469be8",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "wgWyjnDl6J64I3oa",
+  "tags": []
+}

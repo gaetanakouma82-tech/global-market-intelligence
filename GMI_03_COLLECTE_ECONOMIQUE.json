@@ -1,0 +1,250 @@
+{
+  "name": "GMI_03_COLLECTE_ECONOMIQUE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "1545a20e-47f3-4f7e-b9f6-0b5d04c786f2",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst a = ctx.asset_info || {};\nconst s = ctx.settings || {};\nconst q = ctx.quota || {};\nconst base = (a.search_terms || a.name || ctx.question || 'global markets');\nconst query = String(base + ' ' + (a.news_suffix || 'market news supply demand outlook')).slice(0, 380);\nctx.tavily_request = { skip: q.tavily_ok === false, query: query, max_results: Math.min(Number(s.max_search_results || 5), 10) };\nctx.tavily_url = ctx.tavily_request.skip ? '' : 'https://api.tavily.com/search';\nreturn [{ json: ctx }];"
+      },
+      "id": "74b86913-4a29-4074-ac0f-0ea6aded6a21",
+      "name": "Plan News Search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.tavily_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.tavily_request.query, search_depth: \"basic\", topic: \"news\", days: 14, max_results: $json.tavily_request.max_results, include_answer: false }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "5f507215-ef4b-4c54-8a47-1290d8cd3cd1",
+      "name": "Tavily News Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        496,
+        128
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Plan News Search').first().json;\nconst a = ctx.asset_info || {};\nconst q = ctx.quota || {};\nconst ids = (a.macro_series && a.macro_series.length ? a.macro_series : ['DGS10', 'DTWEXBGS', 'CPIAUCSL', 'FEDFUNDS']).slice(0, 6);\nif (q.fred_ok === false) return [{ json: { series_id: '', url: '', skip: true } }];\nreturn ids.map(function (id) { return { json: { series_id: id, skip: false, url: 'https://api.stlouisfed.org/fred/series/observations?series_id=' + id + '&file_type=json&sort_order=desc&limit=24' } }; });"
+      },
+      "id": "7a3d0514-f3b4-46ea-90f9-af04e97d1c5c",
+      "name": "Build Macro Requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "8a5ca2b7-f948-47fc-8da5-134f557c8497",
+      "name": "Fetch FRED Macro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1024,
+        128
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const reqs = $('Build Macro Requests').all().map(function (i) { return i.json; });\nconst res = $input.all().map(function (i) { return i.json; });\nconst macro = {}; const errors = [];\nlet calls = 0;\nreqs.forEach(function (r, idx) {\n  if (r.skip) { errors.push('FRED: quota journalier atteint'); return; }\n  calls++;\n  const o = res[idx] || {};\n  if (o.error || o.error_message) { errors.push('FRED ' + r.series_id + ': ' + (o.error_message || (o.error && o.error.message) || JSON.stringify(o.error)).slice(0, 200)); return; }\n  const obs = (o.observations || []).filter(function (x) { return x.value !== '.' && !isNaN(parseFloat(x.value)); });\n  if (!obs.length) { errors.push('FRED ' + r.series_id + ': aucune observation'); return; }\n  const last = parseFloat(obs[0].value); const prev = obs.length > 1 ? parseFloat(obs[1].value) : null;\n  const old = parseFloat(obs[obs.length - 1].value);\n  macro[r.series_id] = { last: last, last_date: obs[0].date, previous: prev, change: prev === null ? null : Math.round((last - prev) * 10000) / 10000, change_over_window_pct: old ? Math.round(((last - old) / Math.abs(old)) * 10000) / 100 : null, window_start: obs[obs.length - 1].date, points: obs.length };\n});\nconst ctx = $('Plan News Search').first().json;\nconst a = ctx.asset_info || {};\nconst term = encodeURIComponent(String(a.search_terms || a.name || ctx.question || 'markets').slice(0, 120));\nreturn [{ json: { macro: macro, macro_errors: errors, fred_calls: calls, rss_url: 'https://news.google.com/rss/search?q=' + term + '+when:7d&hl=en-US&gl=US&ceid=US:en' } }];"
+      },
+      "id": "b3ec435e-1aa3-428e-9b5f-f965d78c8239",
+      "name": "Collect Macro Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.rss_url }}",
+        "options": {}
+      },
+      "id": "38413988-6bbf-44ad-ae20-e1a9ea1f76ea",
+      "name": "Read Google News RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        1328,
+        128
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Plan News Search').first().json);\nconst a = ctx.asset_info || {};\nconst tv = $('Tavily News Search').first().json || {};\nconst m = $('Collect Macro Data').first().json || {};\nconst rssItems = $input.all().map(function (i) { return i.json; }).filter(function (x) { return x && x.title && x.link; });\nconst news = []; const errors = (m.macro_errors || []).slice();\nconst usage = (ctx.usage || []).slice();\nfunction iso(d) { const t = new Date(d); return isNaN(t.getTime()) ? '' : t.toISOString(); }\nif (ctx.tavily_request.skip) errors.push('TAVILY: quota journalier atteint');\nelse {\n  const err = tv.error ? (typeof tv.error === 'string' ? tv.error : (tv.error.message || JSON.stringify(tv.error))) : (tv.detail ? JSON.stringify(tv.detail) : '');\n  if (err) errors.push('TAVILY: ' + err.slice(0, 200));\n  (tv.results || []).forEach(function (r) { news.push({ provider: 'Tavily', source: (String(r.url || '').split('/')[2] || 'web'), title: r.title, url: r.url, published_at: iso(r.published_date), content: String(r.content || '').slice(0, 1200), score: r.score || null }); });\n  const low = err.toLowerCase();\n  usage.push({ provider: 'Tavily', module: 'GMI_03_COLLECTE_ECONOMIQUE', calls: 1, status: err ? ((low.indexOf('credential') >= 0 || low.indexOf('401') >= 0 || low.indexOf('unauthorized') >= 0) ? 'CONFIGURATION REQUISE' : 'ERREUR') : 'OK', tokens_in: 0, tokens_out: 0, message: err.slice(0, 300) });\n}\nif (m.fred_calls) usage.push({ provider: 'FRED', module: 'GMI_03_COLLECTE_ECONOMIQUE', calls: m.fred_calls, status: Object.keys(m.macro || {}).length ? 'OK' : 'ERREUR', tokens_in: 0, tokens_out: 0, message: (m.macro_errors || []).join(' | ').slice(0, 300) });\nrssItems.slice(0, 15).forEach(function (r) { const parts = String(r.title).split(' - '); news.push({ provider: 'Google News RSS', source: parts.length > 1 ? parts[parts.length - 1] : 'Google News', title: r.title, url: r.link, published_at: iso(r.pubDate || r.isoDate), content: String(r.contentSnippet || r.content || '').slice(0, 600), score: null }); });\nif (!rssItems.length) errors.push('RSS: aucun article recu');\nconst seen = {}; const dedup = news.filter(function (n) { const k = String(n.title || '').toLowerCase().slice(0, 80); if (!n.url || seen[k]) return false; seen[k] = 1; return true; });\nconst now = new Date().toISOString();\nctx.news = dedup;\nctx.macro = m.macro || {};\nctx.raw_items = (ctx.raw_items || []).concat(dedup.map(function (n) { return { item_key: 'NEWS_' + String(n.url).replace(/[^a-zA-Z0-9]/g, '').slice(-60), provider: n.provider, source: n.source, url: n.url, published_at: n.published_at, collected_at: now, content: (n.title + ' | ' + n.content).slice(0, 2000), layer: 'NEWS', region: a.region || 'GLOBAL', markets: a.key || '', is_test: !!ctx.is_test }; }));\nctx.usage = usage;\nctx.collection_errors = (ctx.collection_errors || []).concat(errors);\ndelete ctx.tavily_url; delete ctx.tavily_request;\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_03_COLLECTE_ECONOMIQUE: (dedup.length || Object.keys(ctx.macro).length ? 'OK' : 'INDISPONIBLE') + ' (' + dedup.length + ' articles, ' + Object.keys(ctx.macro).length + ' series macro' + (errors.length ? ', ' + errors.length + ' alertes' : '') + ')' });\nreturn [{ json: ctx }];"
+      },
+      "id": "9469ecd1-3061-4658-9cb7-22d6284afd42",
+      "name": "Assemble Economic Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        128
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Plan News Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan News Search": {
+      "main": [
+        [
+          {
+            "node": "Tavily News Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily News Search": {
+      "main": [
+        [
+          {
+            "node": "Build Macro Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Macro Requests": {
+      "main": [
+        [
+          {
+            "node": "Fetch FRED Macro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch FRED Macro": {
+      "main": [
+        [
+          {
+            "node": "Collect Macro Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Macro Data": {
+      "main": [
+        [
+          {
+            "node": "Read Google News RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Google News RSS": {
+      "main": [
+        [
+          {
+            "node": "Assemble Economic Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "2cebeaf4-e388-4dc5-b33a-a605ff17a456",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "c70f8faa-20c5-41ff-ac5e-807f4f8f3ed0",
+      "name": "Search recent news",
+      "nodeIds": [
+        "74b86913-4a29-4074-ac0f-0ea6aded6a21",
+        "5f507215-ef4b-4c54-8a47-1290d8cd3cd1"
+      ],
+      "description": "Builds a news query for the asset and searches the web for the last 14 days of articles"
+    },
+    {
+      "id": "6b2bc32f-2a26-474d-9a12-a9dd4866bcaf",
+      "name": "Fetch macro indicators",
+      "nodeIds": [
+        "7a3d0514-f3b4-46ea-90f9-af04e97d1c5c",
+        "8a5ca2b7-f948-47fc-8da5-134f557c8497",
+        "b3ec435e-1aa3-428e-9b5f-f965d78c8239"
+      ],
+      "description": "Pulls the latest values of key US macro series (rates, dollar, inflation) and computes recent changes"
+    },
+    {
+      "id": "f48566ee-5341-40b0-ae4b-639bfde0b07f",
+      "name": "Add headlines and return",
+      "nodeIds": [
+        "38413988-6bbf-44ad-ae20-e1a9ea1f76ea",
+        "9469ecd1-3061-4658-9cb7-22d6284afd42"
+      ],
+      "description": "Adds Google News headlines, removes duplicates and hands back news, macro data and source records"
+    }
+  ],
+  "id": "Bx1vqbpnOq4UBGWw",
+  "tags": []
+}

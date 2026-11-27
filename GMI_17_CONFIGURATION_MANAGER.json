@@ -1,0 +1,405 @@
+{
+  "name": "GMI_17_CONFIGURATION_MANAGER",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gmi-config",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d150f085-d29d-471d-9b57-d2b2cdacc578",
+      "name": "Config API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "fc85ff81-bc91-43b0-9cb6-6a86a5036b60"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst isHook = !!(raw.body && raw.headers);\nconst b = isHook ? (raw.body || {}) : raw;\nconst action = String(b.action || 'get').toLowerCase();\nreturn [{ json: { action: action === 'set' ? 'set' : 'get', setting_key: String(b.setting_key || '').trim(), setting_value: b.setting_value === undefined ? '' : String(b.setting_value).trim().slice(0, 500), channel: isHook ? 'webhook' : 'manual' } }];"
+      },
+      "id": "4c72ccf5-ee85-4b4c-9878-c3a046422ddd",
+      "name": "Parse Config Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        224
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "772c92ed-4ca3-42a3-b442-b64451749185",
+      "name": "Manual Config Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7lRP9NLfqJ4Wcd6h",
+          "cachedResultName": "gmi_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setting_key",
+              "condition": "isNotEmpty"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "ec8e3d4d-6309-4c9b-9095-4ec107cb4762",
+      "name": "Read Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        224
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "e91N0U4TAEvrsMrt",
+          "cachedResultName": "gmi_service_status"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "service",
+              "condition": "isNotEmpty"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "d9d6b4b4-cfb0-4628-8e37-98669e2fc744",
+      "name": "Read Service Status",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        224
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Parse Config Request').first().json;\nconst settings = $('Read Settings').all().map(function (i) { return i.json; }).filter(function (r) { return r && r.setting_key; });\nconst services = $input.all().map(function (i) { return i.json; }).filter(function (r) { return r && r.service; }).map(function (s) { return { service: s.service, status: s.status, credential_type: s.credential_type, where_to_get: s.where_to_get, last_test_at: s.last_test_at || '', message: s.message || '' }; });\nconst view = {};\nsettings.forEach(function (s) { view[s.setting_key] = s.setting_value; });\nconst out = { ok: true, action: req.action, channel: req.channel, settings: view, services: services, apply: false, message: '' };\nif (req.action === 'set') {\n  const cur = settings.find(function (s) { return s.setting_key === req.setting_key; });\n  const v = req.setting_value;\n  const numeric = cur && /^-?\\d+(\\.\\d+)?$/.test(String(cur.setting_value));\n  const bool = cur && /^(true|false)$/.test(String(cur.setting_value));\n  if (!cur) { out.ok = false; out.message = 'Paramètre inconnu: ' + req.setting_key + '. Seuls les paramètres existants peuvent être modifiés.'; }\n  else if (numeric && (!/^\\d+(\\.\\d+)?$/.test(v) || Number(v) < 0 || Number(v) > 1000000)) { out.ok = false; out.message = 'Valeur numérique positive attendue pour ' + req.setting_key; }\n  else if (bool && !/^(true|false)$/.test(v)) { out.ok = false; out.message = 'Valeur true/false attendue pour ' + req.setting_key; }\n  else if (/(key|token|secret|password)/i.test(req.setting_key + ' ' + v) && v.length > 24) { out.ok = false; out.message = 'Refusé: les clés API se configurent dans les credentials n8n, jamais dans gmi_settings.'; }\n  else { out.apply = true; out.setting_key = req.setting_key; out.old_value = cur.setting_value; out.new_value = v; out.message = req.setting_key + ': ' + cur.setting_value + ' -> ' + v; }\n}\nreturn [{ json: out }];"
+      },
+      "id": "bc356e3b-5160-4691-99b0-ea82bd9433bf",
+      "name": "Validate Change",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.apply }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8a24d39f-1e22-4000-b5e2-e9a691aa531f",
+      "name": "Valid Change?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7lRP9NLfqJ4Wcd6h",
+          "cachedResultName": "gmi_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setting_key",
+              "keyValue": "={{ $json.setting_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "setting_value": "={{ $json.new_value }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "da2d5fca-9937-42b5-9999-c204d4e0b315",
+      "name": "Update Setting",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1024,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const v = Object.assign({}, $('Validate Change').first().json);\nv.settings[v.setting_key] = v.new_value;\nv.message = 'Modifié: ' + v.message;\nreturn [{ json: v }];"
+      },
+      "id": "32eb4b00-1a8b-483e-adaa-36546bacdb8d",
+      "name": "Confirm Change",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "webhook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "835aa544-12da-46fd-adf3-5a99271140a3",
+      "name": "Came From API?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1472,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "86104dc3-2d11-4a81-804c-ea2d4a1f739d",
+      "name": "Send Config Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1696,
+        304
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Config API": {
+      "main": [
+        [
+          {
+            "node": "Parse Config Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Config Request": {
+      "main": [
+        [
+          {
+            "node": "Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Config Check": {
+      "main": [
+        [
+          {
+            "node": "Parse Config Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Service Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Service Status": {
+      "main": [
+        [
+          {
+            "node": "Validate Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Change": {
+      "main": [
+        [
+          {
+            "node": "Valid Change?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Change?": {
+      "main": [
+        [
+          {
+            "node": "Update Setting",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Came From API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Setting": {
+      "main": [
+        [
+          {
+            "node": "Confirm Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Change": {
+      "main": [
+        [
+          {
+            "node": "Came From API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Came From API?": {
+      "main": [
+        [
+          {
+            "node": "Send Config Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "ced6407d-a8a2-4664-aba6-3d44c6bdf53c",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "80e3f452-3b11-4f32-9a29-8ff4e6a4f6b8",
+      "name": "Read and validate",
+      "nodeIds": [
+        "4c72ccf5-ee85-4b4c-9878-c3a046422ddd",
+        "ec8e3d4d-6309-4c9b-9095-4ec107cb4762",
+        "d9d6b4b4-cfb0-4628-8e37-98669e2fc744",
+        "bc356e3b-5160-4691-99b0-ea82bd9433bf"
+      ],
+      "description": "Reads all settings and service statuses and checks a requested change against existing keys and value types"
+    },
+    {
+      "id": "c0a17d62-1085-4223-beff-e8be844d3141",
+      "name": "Apply and reply",
+      "nodeIds": [
+        "8a24d39f-1e22-4000-b5e2-e9a691aa531f",
+        "da2d5fca-9937-42b5-9999-c204d4e0b315",
+        "32eb4b00-1a8b-483e-adaa-36546bacdb8d",
+        "835aa544-12da-46fd-adf3-5a99271140a3",
+        "86104dc3-2d11-4a81-804c-ea2d4a1f739d"
+      ],
+      "description": "Writes a valid change to gmi_settings and returns the current configuration"
+    }
+  ],
+  "id": "5tstOMFCiXqMfOCt",
+  "tags": []
+}

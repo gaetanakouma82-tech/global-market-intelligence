@@ -1,0 +1,258 @@
+{
+  "name": "GMI_04_GLOBAL_EVENT_SCANNER",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "id": "7cfaae8e-699f-4054-9563-b7e66e8ca718",
+      "name": "Every 4 Hours (disabled)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json || {};\nconst all = [\n  { source: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_all.xml', layer: 'MONETAIRE', region: 'US', markets: 'FX,TAUX,ACTIONS,OR,CRYPTO', reliability: 'OFFICIELLE' },\n  { source: 'BCE', url: 'https://www.ecb.europa.eu/rss/press.html', layer: 'MONETAIRE', region: 'EUROPE', markets: 'FX,TAUX,ACTIONS', reliability: 'OFFICIELLE' },\n  { source: 'OilPrice.com', url: 'https://oilprice.com/rss/main', layer: 'SECTORIEL', region: 'GLOBAL', markets: 'ENERGIE', reliability: 'MEDIA_SPECIALISE' },\n  { source: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', layer: 'SECTORIEL', region: 'GLOBAL', markets: 'CRYPTO', reliability: 'MEDIA_SPECIALISE' }\n];\nreturn all.map(function (f) { return { json: Object.assign({}, f, { is_test: ctx.is_test === true }) }; });"
+      },
+      "id": "98026a16-0a41-4e48-a7ef-dc7678cb03b2",
+      "name": "List Feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        320
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "95d6038d-271c-4f89-85e7-c704a172af28",
+      "name": "Manual Scan",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "93163ad6-d487-4d64-b07a-ca59858bd08a",
+      "name": "Called By Other Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "id": "f124de8b-9697-47e5-a87c-2dd9aa2427b7",
+      "name": "Read Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const feedsList = $('List Feeds').all().map(function (i) { return i.json; });\nconst items = $input.all().map(function (i) { return i.json; }).filter(function (j) { return j && j.title && j.link; });\nconst now = Date.now();\nconst TAGS = [\n  { m: 'ENERGIE', re: /oil|brent|wti|crude|opec|gas|lng|petrol/i },\n  { m: 'CACAO', re: /cocoa|cacao/i },\n  { m: 'OR', re: /gold|bullion/i },\n  { m: 'CRYPTO', re: /bitcoin|crypto|ethereum|stablecoin|etf/i },\n  { m: 'TAUX', re: /rate|fomc|monetary|inflation|yield|policy/i },\n  { m: 'FX', re: /dollar|euro|currency|exchange rate|yen/i },\n  { m: 'AGRICOLE', re: /wheat|corn|coffee|sugar|harvest|crop|weather|drought/i },\n  { m: 'GEOPOLITIQUE', re: /sanction|war|conflict|attack|embargo|tariff/i }\n];\nfunction feedFor(link) { const host = String(link).split('/')[2] || ''; return feedsList.find(function (f) { return f.url.indexOf(host.replace('www.', '')) >= 0; }) || {}; }\nconst out = [];\nitems.forEach(function (j) {\n  const ts = Date.parse(j.isoDate || j.pubDate || '') || now;\n  if (now - ts > 72 * 3600 * 1000) return;\n  const f = feedFor(j.link);\n  const text = (j.title + ' ' + (j.contentSnippet || j.content || '')).replace(/\\s+/g, ' ').slice(0, 1500);\n  const tags = TAGS.filter(function (t) { return t.re.test(text); }).map(function (t) { return t.m; });\n  out.push({ json: {\n    item_key: 'rss:' + String(j.link).slice(0, 300),\n    provider: 'RSS', source: f.source || (String(j.link).split('/')[2] || 'RSS'), url: j.link,\n    published_at: new Date(ts).toISOString(), collected_at: new Date(now).toISOString(),\n    content: text, layer: f.layer || 'GENERAL', region: f.region || 'GLOBAL',\n    markets: (tags.length ? tags.join(',') : (f.markets || '')), is_test: f.is_test === true\n  } });\n});\nreturn out;"
+      },
+      "id": "8d757102-91a0-4c65-8b62-469605b91ae4",
+      "name": "Tag And Filter Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "VeUJUFKjatfxpE2s",
+          "cachedResultName": "gmi_raw_items"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "item_key",
+              "keyValue": "={{ $json.item_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "item_key": "={{ $json.item_key }}",
+            "provider": "={{ $json.provider }}",
+            "source": "={{ $json.source }}",
+            "url": "={{ $json.url }}",
+            "published_at": "={{ $json.published_at }}",
+            "collected_at": "={{ $json.collected_at }}",
+            "content": "={{ $json.content }}",
+            "layer": "={{ $json.layer }}",
+            "region": "={{ $json.region }}",
+            "markets": "={{ $json.markets }}",
+            "is_test": "={{ $json.is_test }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "0c2e0734-e68f-42ef-868c-663273d2c6bb",
+      "name": "Save Raw Items",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        944,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const tagged = $('Tag And Filter Events').all().map(function (i) { return i.json; });\nconst byMarket = {};\ntagged.forEach(function (t) { String(t.markets || '').split(',').forEach(function (m) { if (m) byMarket[m] = (byMarket[m] || 0) + 1; }); });\nreturn [{ json: { module: 'GMI_04_GLOBAL_EVENT_SCANNER', status: 'OK', scanned_at: new Date().toISOString(), items_saved: tagged.length, by_market: byMarket, headlines: tagged.slice(0, 15).map(function (t) { return { source: t.source, title: t.content.slice(0, 160), url: t.url, markets: t.markets }; }) } }];"
+      },
+      "id": "086204bc-24b5-4146-a903-1f924d88c498",
+      "name": "Scan Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        320
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 4 Hours (disabled)": {
+      "main": [
+        [
+          {
+            "node": "List Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Feeds": {
+      "main": [
+        [
+          {
+            "node": "Read Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Scan": {
+      "main": [
+        [
+          {
+            "node": "List Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called By Other Workflow": {
+      "main": [
+        [
+          {
+            "node": "List Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Feed": {
+      "main": [
+        [
+          {
+            "node": "Tag And Filter Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag And Filter Events": {
+      "main": [
+        [
+          {
+            "node": "Save Raw Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Raw Items": {
+      "main": [
+        [
+          {
+            "node": "Scan Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "185b8afb-27b1-49b3-a833-714f45347608",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "7152850b-4dc3-4d6e-b96b-de926523940c",
+      "name": "Scan public feeds",
+      "nodeIds": [
+        "98026a16-0a41-4e48-a7ef-dc7678cb03b2",
+        "f124de8b-9697-47e5-a87c-2dd9aa2427b7",
+        "8d757102-91a0-4c65-8b62-469605b91ae4",
+        "0c2e0734-e68f-42ef-868c-663273d2c6bb",
+        "086204bc-24b5-4146-a903-1f924d88c498"
+      ],
+      "description": "Reads central bank and sector RSS feeds, keeps the last 72 hours, tags affected markets and archives them in gmi_raw_items"
+    }
+  ],
+  "id": "XVMnq7rx7E9dSTOM",
+  "tags": []
+}

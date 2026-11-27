@@ -1,0 +1,188 @@
+{
+  "name": "GMI_05_DEEPSEEK_CENTRAL_ENGINE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "b8f9c37b-97e1-402f-97ba-59429e300ad6",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json || {};\nconst LF = String.fromCharCode(10);\nconst req = ctx.ds_request || {};\nconst s = ctx.settings || {};\nconst maxChars = Number(s.max_chars_to_deepseek || 24000);\nconst maxTokens = Number(req.max_tokens || s.deepseek_max_tokens || 3000);\nconst perReq = Number(s.max_deepseek_calls_per_request || 3);\nconst used = Number(ctx.ds_calls_used || 0);\nconst q = ctx.quota || {};\nlet reason = '';\nif (!req.user) reason = 'REQUETE DEEPSEEK VIDE';\nelse if (used >= perReq) reason = 'QUOTA PAR REQUETE ATTEINT (' + used + '/' + perReq + ')';\nelse if (q.deepseek_ok === false) reason = 'QUOTA JOURNALIER DEEPSEEK ATTEINT';\nlet user = String(req.user || '');\nconst truncated = user.length > maxChars;\nif (truncated) user = user.slice(0, maxChars) + LF + '[CONTENU TRONQUE]';\nconst system = String(req.system || 'Tu es un analyste de marchés. Réponds uniquement en JSON valide.');\nconst body = {\n  model: 'deepseek-chat',\n  stream: false,\n  temperature: 0.2,\n  max_tokens: maxTokens,\n  messages: [ { role: 'system', content: system }, { role: 'user', content: user } ]\n};\nif (req.json !== false) body.response_format = { type: 'json_object' };\nconst out = Object.assign({}, ctx, { ds_skip: reason !== '', ds_skip_reason: reason, ds_body: body, ds_truncated: truncated });\nreturn [{ json: out }];"
+      },
+      "id": "198c4893-2f2c-4413-aa6f-2fc645a0fff9",
+      "name": "Prepare DeepSeek Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ds_skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0a82b35c-16b7-490b-8658-faf8c248c46d",
+      "name": "Call Blocked?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json);\nconst req = ctx.ds_request || {};\nctx.ds_result = { ok: false, skipped: true, task: req.task || '', parsed: null, raw: '', error: ctx.ds_skip_reason || 'APPEL BLOQUE', status: 'NON EXECUTE', tokens_in: 0, tokens_out: 0 };\nconst usage = (ctx.usage || []).slice();\nusage.push({ provider: 'DeepSeek', module: req.module || req.task || 'deepseek', calls: 0, status: 'BLOQUE', tokens_in: 0, tokens_out: 0, message: ctx.ds_skip_reason || '' });\nctx.usage = usage;\ndelete ctx.ds_body; delete ctx.ds_skip; delete ctx.ds_skip_reason; delete ctx.ds_truncated;\nreturn [{ json: ctx }];"
+      },
+      "id": "01fd4ec0-b19a-411f-a979-666efe0284a1",
+      "name": "Mark Call Skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "deepSeekApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ds_body) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "bcca693c-b7b6-457e-ab64-b8efdcb50734",
+      "name": "Call DeepSeek",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "deepSeekApi": {
+          "id": "flyZIYZle6R1UVP0",
+          "name": "DeepSeek account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $('Prepare DeepSeek Request').first().json);\nconst r = $input.first().json || {};\nconst LF = String.fromCharCode(10);\nconst fence = String.fromCharCode(96).repeat(3);\nconst req = ctx.ds_request || {};\nconst res = { ok: false, task: req.task || '', parsed: null, raw: '', error: '', tokens_in: 0, tokens_out: 0, truncated_input: !!ctx.ds_truncated };\nif (r.error) {\n  res.error = typeof r.error === 'string' ? r.error : (r.error.message || JSON.stringify(r.error));\n}\nconst choice = r.choices && r.choices[0];\nif (choice && choice.message) {\n  let txt = String(choice.message.content || '').trim();\n  if (txt.indexOf(fence) === 0) {\n    txt = txt.slice(txt.indexOf(LF) + 1);\n    const end = txt.lastIndexOf(fence);\n    if (end >= 0) txt = txt.slice(0, end);\n  }\n  res.raw = txt.slice(0, 20000);\n  try { res.parsed = JSON.parse(txt); res.ok = true; }\n  catch (e) {\n    const a = txt.indexOf('{'); const b = txt.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { res.parsed = JSON.parse(txt.slice(a, b + 1)); res.ok = true; } catch (e2) { res.error = 'REPONSE DEEPSEEK NON JSON'; } }\n    else res.error = 'REPONSE DEEPSEEK NON JSON';\n  }\n  if (choice.finish_reason === 'length') res.error = (res.error ? res.error + ' / ' : '') + 'REPONSE TRONQUEE (max_tokens)';\n} else if (!res.error) {\n  res.error = 'REPONSE DEEPSEEK VIDE';\n}\nif (r.usage) { res.tokens_in = Number(r.usage.prompt_tokens || 0); res.tokens_out = Number(r.usage.completion_tokens || 0); }\nconst low = String(res.error).toLowerCase();\nlet status = res.ok ? 'OK' : 'ERREUR';\nif (!res.ok && (low.indexOf('credential') >= 0 || low.indexOf('401') >= 0 || low.indexOf('authentication') >= 0 || low.indexOf('unauthorized') >= 0)) status = 'CONFIGURATION REQUISE';\nif (!res.ok && (low.indexOf('402') >= 0 || low.indexOf('insufficient') >= 0)) status = 'SOLDE INSUFFISANT';\nres.status = status;\nconst usage = (ctx.usage || []).slice();\nusage.push({ provider: 'DeepSeek', module: req.module || req.task || 'deepseek', calls: 1, status: status, tokens_in: res.tokens_in, tokens_out: res.tokens_out, message: res.error || '' });\nctx.usage = usage;\nctx.ds_calls_used = Number(ctx.ds_calls_used || 0) + 1;\nctx.ds_result = res;\ndelete ctx.ds_body; delete ctx.ds_skip; delete ctx.ds_skip_reason; delete ctx.ds_truncated;\nreturn [{ json: ctx }];"
+      },
+      "id": "a2b25c2d-59b6-4065-9e67-1e022e8dd1fb",
+      "name": "Parse DeepSeek Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        192
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Prepare DeepSeek Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare DeepSeek Request": {
+      "main": [
+        [
+          {
+            "node": "Call Blocked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Blocked?": {
+      "main": [
+        [
+          {
+            "node": "Mark Call Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call DeepSeek",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call DeepSeek": {
+      "main": [
+        [
+          {
+            "node": "Parse DeepSeek Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "d8b815a0-bb86-48b0-b97c-606a48a36e85",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "lTOMlY6zAErtGKPM",
+  "tags": []
+}

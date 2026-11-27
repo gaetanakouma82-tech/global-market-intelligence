@@ -1,0 +1,57 @@
+{
+  "name": "GMI_12_P1_P2_CALCULATOR",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "86f831cc-01b8-433b-8aae-f28b22ee6159",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst s = ctx.settings || {};\nconst F = ctx.factors_assessed || [];\nconst t1 = Number(s.p1_threshold || 70), t2 = Number(s.p2_threshold || 60);\nconst min1 = Number(s.p1_min_denominator || 3), min2 = Number(s.p2_min_denominator || 2);\nfunction cnt(st) { return F.filter(function (f) { return f.status === st; }).length; }\nconst pos = cnt('POSITIVE'), neg = cnt('NEGATIVE'), neu = cnt('NEUTRAL'), unk = cnt('UNKNOWN'), con = cnt('CONFLICTING');\nconst d1 = pos + neg;\nconst p1v = d1 >= min1 && d1 > 0 ? Math.round((pos / d1) * 10000) / 100 : null;\nconst p1 = { positive: pos, negative: neg, neutral: neu, unknown: unk, conflicting: con, numerator: pos, denominator: d1, percent: p1v, threshold: t1, min_denominator: min1,\n  decision: p1v === null ? 'NON ÉVALUABLE' : (p1v >= t1 ? 'SEUIL ATTEINT' : 'SEUIL NON ATTEINT'),\n  formula: 'P1 = positifs / (positifs + négatifs) x 100 ; NEUTRAL, UNKNOWN, CONFLICTING exclus',\n  reason: p1v === null ? ('Dénominateur ' + d1 + ' < minimum ' + min1) : '',\n  warning: 'Hypothèse de travail à tester. P1 n\\'est pas une probabilité de hausse du prix.' };\nif (ctx.factor_summary && ctx.factor_summary.correlated_groups_warning && ctx.factor_summary.correlated_groups_warning.length) p1.correlation_warning = 'Groupes corrélés: ' + ctx.factor_summary.correlated_groups_warning.join(', ');\nconst E = ctx.events || [];\nconst ec = { PONCTUEL: 0, COURT: 0, 'PROLONGÉ': 0, INCONNU: 0 };\nE.forEach(function (e) { const k = e.official_duration_category || 'INCONNU'; if (ec[k] === undefined) ec.INCONNU++; else ec[k]++; });\nconst posF = F.filter(function (f) { return f.status === 'POSITIVE'; });\nconst prol = posF.filter(function (f) { return f.prolonged_support === true; }).length;\nconst d2 = posF.length;\nconst p2v = d2 >= min2 && d2 > 0 ? Math.round((prol / d2) * 10000) / 100 : null;\nconst missing = [];\nif (!E.length) missing.push('Aucun événement exploitable');\nif (ec.INCONNU) missing.push(ec.INCONNU + ' événement(s) de durée officielle inconnue');\nconst p2 = { positive_evaluable: d2, positive_with_prolonged: prol, events_ponctuel: ec.PONCTUEL, events_court: ec.COURT, events_prolonge: ec['PROLONGÉ'], events_inconnu: ec.INCONNU, numerator: prol, denominator: d2, percent: p2v, threshold: t2, min_denominator: min2,\n  result: p2v === null ? 'NON ÉVALUABLE' : (p2v >= t2 ? 'SEUIL ATTEINT' : 'SEUIL NON ATTEINT'),\n  exclusions: (ctx.factor_summary && ctx.factor_summary.exclusions) || [], missing_data: missing,\n  formula: 'P2 = positifs liés à un événement PROLONGÉ (durée officielle >= 4 semaines documentée) / positifs évaluables x 100',\n  reason: p2v === null ? ('Dénominateur ' + d2 + ' < minimum ' + min2) : '',\n  warning: 'Indicateur interne de validation, pas une probabilité.' };\nctx.p1p2 = { p1: p1, p2: p2, computed_at: new Date().toISOString() };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_12_P1_P2_CALCULATOR: 'OK (P1 ' + (p1v === null ? 'NON ÉVALUABLE' : p1v + '%') + ', P2 ' + (p2v === null ? 'NON ÉVALUABLE' : p2v + '%') + ')' });\nreturn [{ json: ctx }];"
+      },
+      "id": "ce4dd3a8-a8bb-42ee-897a-1371e1209d63",
+      "name": "Calculate P1 And P2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Calculate P1 And P2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "89b58502-bb45-4759-a0af-6b3228f9d9d8",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "7rQ6cNQU8KWD7WvS",
+  "tags": []
+}

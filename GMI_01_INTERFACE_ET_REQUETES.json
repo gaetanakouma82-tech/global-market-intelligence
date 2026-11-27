@@ -1,0 +1,811 @@
+{
+  "name": "GMI_01_INTERFACE_ET_REQUETES",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gmi",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "fec0e336-1a4d-40b8-a71d-c6e077ce4b0d",
+      "name": "API Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "57822704-66ca-49e9-aea4-3d03a262a7f4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst isHook = !!(raw.body && raw.headers);\nconst b = isHook ? (raw.body || {}) : raw;\nconst question = String(b.question || b.text || b.message || '').trim().slice(0, 1500) || (isHook ? '' : 'Analyse le marché du cacao');\nconst q = question.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\nconst AV = 'Alpha Vantage';\nconst REG = [\n  { key: 'BRENT', re: /brent|petrole|oil|crude|baril/, name: 'Pétrole Brent', class: 'Matière première - énergie', region: 'GLOBAL', search_terms: 'Brent crude oil price', market: { provider: 'alphavantage', query: 'function=BRENT&interval=daily', parser: 'av_commodity', unit: 'USD/baril', label: AV + ' (EIA)', frequency: 'daily', symbol: 'BRENT' }, macro_series: ['DTWEXBGS', 'DGS10', 'CPIAUCSL', 'INDPRO'] },\n  { key: 'WTI', re: /\\bwti\\b/, name: 'Pétrole WTI', class: 'Matière première - énergie', region: 'US', search_terms: 'WTI crude oil price', market: { provider: 'alphavantage', query: 'function=WTI&interval=daily', parser: 'av_commodity', unit: 'USD/baril', label: AV + ' (EIA)', frequency: 'daily', symbol: 'WTI' }, macro_series: ['DTWEXBGS', 'DGS10', 'CPIAUCSL', 'INDPRO'] },\n  { key: 'NATGAS', re: /gaz naturel|natural gas|\\bgaz\\b|henry hub/, name: 'Gaz naturel (Henry Hub)', class: 'Matière première - énergie', region: 'US', search_terms: 'natural gas price Henry Hub LNG', market: { provider: 'alphavantage', query: 'function=NATURAL_GAS&interval=daily', parser: 'av_commodity', unit: 'USD/MMBtu', label: AV + ' (EIA)', frequency: 'daily', symbol: 'NATURAL_GAS' }, macro_series: ['DTWEXBGS', 'INDPRO', 'CPIAUCSL'] },\n  { key: 'COCOA', re: /cacao|cocoa/, name: 'Cacao', class: 'Matière première - agricole', region: 'AFRIQUE DE L\\'OUEST / GLOBAL', search_terms: 'cocoa prices Ivory Coast Ghana supply', market: { provider: 'fred', series_id: 'PCOCOUSDM', parser: 'fred', unit: 'USD/tonne', label: 'FRED (FMI, prix mondial du cacao)', frequency: 'monthly', symbol: 'PCOCOUSDM', note: 'Série mensuelle FMI: pas de données journalières gratuites vérifiées' }, macro_series: ['DTWEXBGS', 'CPIAUCSL', 'DGS10'] },\n  { key: 'COFFEE', re: /cafe|coffee/, name: 'Café', class: 'Matière première - agricole', region: 'GLOBAL', search_terms: 'coffee prices arabica robusta supply', market: { provider: 'alphavantage', query: 'function=COFFEE&interval=monthly', parser: 'av_commodity', unit: 'cents USD/livre', label: AV, frequency: 'monthly', symbol: 'COFFEE' }, macro_series: ['DTWEXBGS', 'CPIAUCSL'] },\n  { key: 'WHEAT', re: /\\bble\\b|wheat/, name: 'Blé', class: 'Matière première - agricole', region: 'GLOBAL', search_terms: 'wheat prices export supply', market: { provider: 'alphavantage', query: 'function=WHEAT&interval=monthly', parser: 'av_commodity', unit: 'USD/tonne', label: AV, frequency: 'monthly', symbol: 'WHEAT' }, macro_series: ['DTWEXBGS', 'CPIAUCSL'] },\n  { key: 'CORN', re: /mais\\b|corn/, name: 'Maïs', class: 'Matière première - agricole', region: 'GLOBAL', search_terms: 'corn prices supply', market: { provider: 'alphavantage', query: 'function=CORN&interval=monthly', parser: 'av_commodity', unit: 'USD/tonne', label: AV, frequency: 'monthly', symbol: 'CORN' }, macro_series: ['DTWEXBGS', 'CPIAUCSL'] },\n  { key: 'SUGAR', re: /sucre|sugar/, name: 'Sucre', class: 'Matière première - agricole', region: 'GLOBAL', search_terms: 'sugar prices supply', market: { provider: 'alphavantage', query: 'function=SUGAR&interval=monthly', parser: 'av_commodity', unit: 'cents USD/livre', label: AV, frequency: 'monthly', symbol: 'SUGAR' }, macro_series: ['DTWEXBGS', 'CPIAUCSL'] },\n  { key: 'COTTON', re: /coton|cotton/, name: 'Coton', class: 'Matière première - agricole', region: 'GLOBAL', search_terms: 'cotton prices supply', market: { provider: 'alphavantage', query: 'function=COTTON&interval=monthly', parser: 'av_commodity', unit: 'cents USD/livre', label: AV, frequency: 'monthly', symbol: 'COTTON' }, macro_series: ['DTWEXBGS', 'CPIAUCSL'] },\n  { key: 'COPPER', re: /cuivre|copper/, name: 'Cuivre', class: 'Matière première - métaux', region: 'GLOBAL', search_terms: 'copper prices supply demand China', market: { provider: 'alphavantage', query: 'function=COPPER&interval=monthly', parser: 'av_commodity', unit: 'USD/tonne', label: AV, frequency: 'monthly', symbol: 'COPPER' }, macro_series: ['DTWEXBGS', 'INDPRO', 'DGS10'] },\n  { key: 'ALUMINUM', re: /aluminium|aluminum/, name: 'Aluminium', class: 'Matière première - métaux', region: 'GLOBAL', search_terms: 'aluminium prices supply', market: { provider: 'alphavantage', query: 'function=ALUMINUM&interval=monthly', parser: 'av_commodity', unit: 'USD/tonne', label: AV, frequency: 'monthly', symbol: 'ALUMINUM' }, macro_series: ['DTWEXBGS', 'INDPRO'] },\n  { key: 'GOLD', re: /\\bor\\b|gold|\\bxau\\b/, name: 'Or', class: 'Matière première - métaux précieux', region: 'GLOBAL', search_terms: 'gold price central banks real yields', market: { provider: 'coingecko', id: 'pax-gold', parser: 'coingecko', unit: 'USD/once (approx.)', label: 'CoinGecko - PAX Gold (APPROXIMATION)', frequency: 'daily', symbol: 'PAXG', note: 'APPROXIMATION: cours du jeton PAX Gold adossé à l\\'or, pas le cours spot LBMA' }, macro_series: ['DFII10', 'DTWEXBGS', 'DGS10', 'CPIAUCSL'] },\n  { key: 'SILVER', re: /argent metal|silver|\\bxag\\b/, name: 'Argent', class: 'Matière première - métaux précieux', region: 'GLOBAL', search_terms: 'silver price', market: { provider: 'none', reason: 'Aucune source gratuite vérifiée pour le cours de l\\'argent' }, macro_series: ['DFII10', 'DTWEXBGS'] },\n  { key: 'EURUSD', re: /eur ?usd|euro dollar|euro\\/dollar|\\beuro\\b/, name: 'EUR/USD', class: 'Devise', region: 'EUROPE / US', search_terms: 'EUR USD euro dollar ECB Fed', market: { provider: 'frankfurter', from: 'EUR', to: 'USD', parser: 'frankfurter', unit: 'USD pour 1 EUR', label: 'Frankfurter (taux de référence BCE)', frequency: 'daily', symbol: 'EURUSD' }, macro_series: ['DGS2', 'DGS10', 'DFF', 'CPIAUCSL'] },\n  { key: 'GBPUSD', re: /gbp ?usd|livre sterling|sterling|cable/, name: 'GBP/USD', class: 'Devise', region: 'UK / US', search_terms: 'GBP USD sterling Bank of England', market: { provider: 'frankfurter', from: 'GBP', to: 'USD', parser: 'frankfurter', unit: 'USD pour 1 GBP', label: 'Frankfurter (taux de référence BCE)', frequency: 'daily', symbol: 'GBPUSD' }, macro_series: ['DGS2', 'DFF'] },\n  { key: 'USDJPY', re: /usd ?jpy|yen/, name: 'USD/JPY', class: 'Devise', region: 'JAPON / US', search_terms: 'USD JPY yen Bank of Japan', market: { provider: 'frankfurter', from: 'USD', to: 'JPY', parser: 'frankfurter', unit: 'JPY pour 1 USD', label: 'Frankfurter (taux de référence BCE)', frequency: 'daily', symbol: 'USDJPY' }, macro_series: ['DGS2', 'DGS10', 'DFF'] },\n  { key: 'BTC', re: /bitcoin|\\bbtc\\b/, name: 'Bitcoin', class: 'Cryptomonnaie', region: 'GLOBAL', search_terms: 'bitcoin price ETF regulation', market: { provider: 'coingecko', id: 'bitcoin', parser: 'coingecko', unit: 'USD', label: 'CoinGecko', frequency: 'daily', symbol: 'BTC' }, macro_series: ['DFF', 'DTWEXBGS', 'M2SL'] },\n  { key: 'ETH', re: /ethereum|\\beth\\b|ether\\b/, name: 'Ethereum', class: 'Cryptomonnaie', region: 'GLOBAL', search_terms: 'ethereum price', market: { provider: 'coingecko', id: 'ethereum', parser: 'coingecko', unit: 'USD', label: 'CoinGecko', frequency: 'daily', symbol: 'ETH' }, macro_series: ['DFF', 'DTWEXBGS'] },\n  { key: 'SP500', re: /s ?& ?p ?500|sp500|s&p/, name: 'S&P 500', class: 'Indice actions', region: 'US', search_terms: 'S&P 500 stocks earnings Fed', market: { provider: 'fred', series_id: 'SP500', parser: 'fred', unit: 'points', label: 'FRED (S&P Dow Jones Indices)', frequency: 'daily', symbol: 'SP500' }, macro_series: ['DGS10', 'DFF', 'UNRATE', 'CPIAUCSL'] },\n  { key: 'NASDAQ', re: /nasdaq/, name: 'Nasdaq Composite', class: 'Indice actions', region: 'US', search_terms: 'Nasdaq tech stocks', market: { provider: 'fred', series_id: 'NASDAQCOM', parser: 'fred', unit: 'points', label: 'FRED (Nasdaq)', frequency: 'daily', symbol: 'NASDAQCOM' }, macro_series: ['DGS10', 'DFF', 'UNRATE'] },\n  { key: 'DOWJONES', re: /dow jones|\\bdjia\\b|\\bdow\\b/, name: 'Dow Jones', class: 'Indice actions', region: 'US', search_terms: 'Dow Jones industrial stocks', market: { provider: 'fred', series_id: 'DJIA', parser: 'fred', unit: 'points', label: 'FRED (S&P Dow Jones Indices)', frequency: 'daily', symbol: 'DJIA' }, macro_series: ['DGS10', 'DFF', 'UNRATE'] },\n  { key: 'FED', re: /reserve federale|federal reserve|\\bfed\\b|\\bfomc\\b|taux directeur/, name: 'Réserve fédérale (politique monétaire)', class: 'Macro / banque centrale', region: 'US', search_terms: 'Federal Reserve FOMC decision rates', market: { provider: 'fred', series_id: 'DGS10', parser: 'fred', unit: '% (taux 10 ans)', label: 'FRED (Trésor US 10 ans)', frequency: 'daily', symbol: 'DGS10', note: 'Marché de référence: rendement du Trésor US à 10 ans' }, macro_series: ['DFF', 'DGS2', 'CPIAUCSL', 'UNRATE'] },\n  { key: 'AFRICA', re: /afrique|africa|brvm|jse|nigerian|ngx/, name: 'Marchés africains', class: 'Bourses africaines', region: 'AFRIQUE', search_terms: 'African stock markets BRVM JSE Nigeria', market: { provider: 'none', reason: 'Aucune source gratuite de cours vérifiée pour les bourses africaines (BRVM, JSE, NGX)' }, macro_series: ['DTWEXBGS', 'DCOILBRENTEU'] }\n];\nconst forced = String(b.asset || '').toUpperCase();\nlet info = REG.find(function (r) { return r.key === forced; }) || REG.find(function (r) { return r.re.test(q); }) || null;\nconst tk = question.match(/(?:action|stock|ticker|titre)\\s+([A-Z]{1,5}(?:\\.[A-Z]{1,3})?)\\b/);\nif (!info && tk) info = { key: tk[1], name: 'Action ' + tk[1], class: 'Action', region: '', search_terms: tk[1] + ' stock', market: { provider: 'alphavantage', query: 'function=TIME_SERIES_DAILY&outputsize=compact&symbol=' + tk[1], parser: 'av_timeseries', unit: 'devise de cotation', label: AV, frequency: 'daily', symbol: tk[1], note: 'outputsize=compact: 100 dernières séances seulement' }, macro_series: ['DGS10', 'DFF'] };\nif (!info) info = { key: 'UNKNOWN', name: 'Actif non identifié', class: 'Indéterminé', region: 'GLOBAL', search_terms: question.slice(0, 120), market: { provider: 'none', reason: 'Actif non reconnu dans le registre GMI' }, macro_series: ['DGS10', 'DTWEXBGS', 'CPIAUCSL', 'FEDFUNDS'] };\nconst sanitized = Object.assign({}, info); delete sanitized.re;\nlet intent = 'ANALYSE';\nif (/statut|status|quota|configuration|services?\\b.*(connect|config)/.test(q)) intent = 'STATUT';\nelse if (/dernier rapport|last report|derniere analyse/.test(q)) intent = 'DERNIER_RAPPORT';\nelse if (!question || /^(aide|help|menu|bonjour|hello|salut)\\b/.test(q)) intent = 'AIDE';\nlet horizon = Number(b.horizon_days || 0);\nconst hm = q.match(/(\\d{1,3})\\s*(jours?|j\\b|days?|semaines?|weeks?|mois|months?)/);\nif (!horizon && hm) { const k = Number(hm[1]); horizon = /sem|week/.test(hm[2]) ? k * 7 : (/mois|month/.test(hm[2]) ? k * 30 : k); }\nhorizon = Math.min(Math.max(horizon || 30, 1), 365);\nconst rid = 'GMI-' + new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();\nreturn [{ json: { request_id: rid, question: question, intent: intent, asset: sanitized.key, asset_info: sanitized, horizon_days: horizon, is_test: b.is_test === true, force_refresh: b.force_refresh === true, channel: isHook ? 'webhook' : (raw.channel || 'manual'), reply_to: raw.from || b.from || '', module_status: { GMI_01_INTERFACE_ET_REQUETES: 'OK (intention ' + intent + ', actif ' + sanitized.key + ')' }, usage: [], raw_items: [], collection_errors: [] } }];"
+      },
+      "id": "84512cba-19dd-4710-81dc-8bd3d6a5edb5",
+      "name": "Understand Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        320
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "673e0747-09e2-4e19-b952-f2ebcb397d90",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "667eade7-6eb1-4a9f-b4d2-7021d0de8b5f",
+      "name": "Called By Other Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "vZMvfB7yGuHphuVC",
+          "cachedResultName": "GMI_16_QUOTA_MONITORING"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "d57e1232-0e45-49ca-be6b-838ac204be52",
+      "name": "Load Settings And Quota",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        496,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "ANALYSE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "analyse"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "quick answer"
+        }
+      },
+      "id": "5266ae99-194f-4395-8350-c780067eace4",
+      "name": "Full Analysis?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Ws1A0TY20b42qeip",
+          "cachedResultName": "GMI_02_COLLECTE_FINANCIERE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "56f7160e-308c-4021-a7fa-366032bc6503",
+      "name": "Collect Prices",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        800,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Bx1vqbpnOq4UBGWw",
+          "cachedResultName": "GMI_03_COLLECTE_ECONOMIQUE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "186afd80-53bd-42f6-b452-72982c98c340",
+      "name": "Collect News And Macro",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "vcD8avpLv2uuLBJl",
+          "cachedResultName": "GMI_09_FUNDAMENTAL_ANALYSIS"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "e31b1cca-5e08-4ba0-98b6-5310387faa07",
+      "name": "Fundamental Analysis",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bIzR5YAuhho8nDKI",
+          "cachedResultName": "GMI_06_SOURCE_VERIFICATION"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "c1b64ede-97f5-465b-8987-2ece9c6b3115",
+      "name": "Verify Sources",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1472,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "zfoFk9W8tGRYBKq8",
+          "cachedResultName": "GMI_07_TEMPORAL_ANALYSIS"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "1029b05f-eb12-4dc0-b9e7-bd6124fa21bb",
+      "name": "Classify Durations",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1696,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "l0Se16lYEJO6JrSI",
+          "cachedResultName": "GMI_08_FACTORS_ENGINE_100"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "43a216b4-6776-48d5-92b8-b3557c75e1a4",
+      "name": "Assess 100 Factors",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1920,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "9LnTW6pM8UvF4b7T",
+          "cachedResultName": "GMI_10_TECHNICAL_ANALYSIS"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "a618cba1-910d-4eb5-af4d-5a7d0f2d4434",
+      "name": "Technical Analysis",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2144,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "wgWyjnDl6J64I3oa",
+          "cachedResultName": "GMI_11_CONTRADICTION_ENGINE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "fc5bfa01-7444-4573-90e9-7f7081b9da81",
+      "name": "Detect Contradictions",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2368,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7rQ6cNQU8KWD7WvS",
+          "cachedResultName": "GMI_12_P1_P2_CALCULATOR"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "752422e1-fb50-4ad3-9df8-f921942390a3",
+      "name": "Calculate P1 P2",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2592,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "EQxYnkkDOH9buTtR",
+          "cachedResultName": "GMI_13_HISTORICAL_PROBABILITIES"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "746c33f4-e021-4975-bb97-dd3c293c28e6",
+      "name": "Historical Probabilities",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2816,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "pJhkXkyrRVg0B2Ei",
+          "cachedResultName": "GMI_14_REPORT_GENERATOR"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "72a50330-dce8-45bb-a146-87f9f0571776",
+      "name": "Generate Report",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3040,
+        224
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WFBSgSpWoVrnWqeu",
+          "cachedResultName": "GMI_15_DATA_STORAGE"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "aa1cd3bc-995c-4ee8-8250-cb55f11caed1",
+      "name": "Save To History",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3264,
+        224
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Generate Report').first().json || {};\nconst rep = ctx.report || {};\nconst saved = $input.all().length > 0 && !($input.first().json || {}).error;\nconst ms = Object.assign({}, ctx.module_status || {}, { GMI_15_DATA_STORAGE: saved ? 'OK' : 'ERREUR ou non exécuté' });\nreturn [{ json: { ok: !!rep.markdown, request_id: ctx.request_id, intent: ctx.intent, asset: ctx.asset, is_test: ctx.is_test, status: rep.status || 'ERREUR', answer_text: rep.short_text || 'Analyse indisponible', report_markdown: rep.markdown || '', report: rep.json || {}, p1: ctx.p1p2 ? ctx.p1p2.p1 : null, p2: ctx.p1p2 ? ctx.p1p2.p2 : null, module_status: ms, channel: ctx.channel, reply_to: ctx.reply_to } }];"
+      },
+      "id": "dd8f976b-cb84-4c34-85ee-0f6a51a7b2fc",
+      "name": "Format Analysis Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3488,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "svOu3XODdtPj1Rt1",
+          "cachedResultName": "gmi_reports"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "asset",
+              "keyValue": "={{ $json.asset }}"
+            },
+            {
+              "keyName": "is_test",
+              "keyValue": "false"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "produced_at"
+      },
+      "id": "6b6a4df2-1e91-47d5-9867-eff6e23ecce1",
+      "name": "Read Last Report",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        416
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Full Analysis?').first().json || {};\nconst LF = String.fromCharCode(10);\nconst rows = $input.all().map(function (i) { return i.json; }).filter(function (r) { return r && r.report_key; });\nlet text = ''; let md = '';\nif (ctx.intent === 'STATUT') {\n  const qr = ctx.quota_report || {};\n  const lines = ['*GMI - Statut des services*'];\n  (qr.service_status || []).forEach(function (s) { lines.push('- ' + s.service + ': ' + s.status); });\n  Object.keys(qr.providers || {}).forEach(function (k) { const p = qr.providers[k]; lines.push('- Quota ' + k + ': ' + p.used + '/' + p.limit + ' aujourd\\'hui'); });\n  lines.push('Tokens DeepSeek aujourd\\'hui: ' + (qr.deepseek_tokens_today || 0));\n  text = lines.join(LF); md = text;\n} else if (ctx.intent === 'DERNIER_RAPPORT') {\n  if (rows.length) { md = rows[0].report_markdown; text = '*Dernier rapport ' + ctx.asset + '* (' + rows[0].produced_at + ')' + LF + String(md).slice(0, 1200); }\n  else text = 'Aucun rapport enregistré pour ' + (ctx.asset === 'UNKNOWN' ? 'cet actif (précisez l\\'actif, ex: \"dernier rapport cacao\")' : ctx.asset) + '.';\n} else {\n  text = '*GMI - Global Market Intelligence*' + LF + 'Exemples de demandes:' + LF + '- Analyse le marché du cacao sur 30 jours' + LF + '- Quels événements influencent le pétrole Brent ?' + LF + '- Calcule P1 et P2 pour l\\'or' + LF + '- Dernier rapport cacao' + LF + '- Statut des services' + LF + 'Actifs reconnus: Brent, WTI, gaz, cacao, café, blé, maïs, sucre, coton, cuivre, aluminium, or, EUR/USD, GBP/USD, USD/JPY, Bitcoin, Ethereum, S&P 500, Nasdaq, Dow Jones, Fed, \"action TICKER\".';\n  md = text;\n}\nreturn [{ json: { ok: true, request_id: ctx.request_id, intent: ctx.intent, asset: ctx.asset, status: 'TERMINE', answer_text: text, report_markdown: md, module_status: ctx.module_status, channel: ctx.channel, reply_to: ctx.reply_to } }];"
+      },
+      "id": "e732fd66-b413-4f5d-b8fc-d33a1cb2a793",
+      "name": "Format Quick Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "webhook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "60872c0f-6308-484b-add1-d78c854bf744",
+      "name": "Came From API?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "73ef1272-df08-411f-9993-5ac09ca4d4de",
+      "name": "Send API Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1552,
+        320
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "API Request": {
+      "main": [
+        [
+          {
+            "node": "Understand Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Understand Request": {
+      "main": [
+        [
+          {
+            "node": "Load Settings And Quota",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Understand Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called By Other Workflow": {
+      "main": [
+        [
+          {
+            "node": "Understand Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Settings And Quota": {
+      "main": [
+        [
+          {
+            "node": "Full Analysis?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Full Analysis?": {
+      "main": [
+        [
+          {
+            "node": "Collect Prices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Last Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Prices": {
+      "main": [
+        [
+          {
+            "node": "Collect News And Macro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect News And Macro": {
+      "main": [
+        [
+          {
+            "node": "Fundamental Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fundamental Analysis": {
+      "main": [
+        [
+          {
+            "node": "Verify Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Sources": {
+      "main": [
+        [
+          {
+            "node": "Classify Durations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Durations": {
+      "main": [
+        [
+          {
+            "node": "Assess 100 Factors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess 100 Factors": {
+      "main": [
+        [
+          {
+            "node": "Technical Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Technical Analysis": {
+      "main": [
+        [
+          {
+            "node": "Detect Contradictions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Contradictions": {
+      "main": [
+        [
+          {
+            "node": "Calculate P1 P2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate P1 P2": {
+      "main": [
+        [
+          {
+            "node": "Historical Probabilities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Historical Probabilities": {
+      "main": [
+        [
+          {
+            "node": "Generate Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report": {
+      "main": [
+        [
+          {
+            "node": "Save To History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save To History": {
+      "main": [
+        [
+          {
+            "node": "Format Analysis Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Analysis Reply": {
+      "main": [
+        [
+          {
+            "node": "Came From API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Last Report": {
+      "main": [
+        [
+          {
+            "node": "Format Quick Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Quick Reply": {
+      "main": [
+        [
+          {
+            "node": "Came From API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Came From API?": {
+      "main": [
+        [
+          {
+            "node": "Send API Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e0efa063-9531-490a-94bc-073dd5113e84",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [
+    {
+      "id": "f6d643cc-8685-4af5-a5b5-77f1aabec8af",
+      "name": "Understand the request",
+      "nodeIds": [
+        "84512cba-19dd-4710-81dc-8bd3d6a5edb5",
+        "d57e1232-0e45-49ca-be6b-838ac204be52",
+        "5266ae99-194f-4395-8350-c780067eace4"
+      ],
+      "description": "Reads the question, recognises the asset, horizon and intent, loads settings and daily quotas, then picks full analysis or a quick answer"
+    },
+    {
+      "id": "ef152446-38c1-4a99-8800-223867aacdfe",
+      "name": "Collect, analyse and report",
+      "nodeIds": [
+        "56f7160e-308c-4021-a7fa-366032bc6503",
+        "186afd80-53bd-42f6-b452-72982c98c340",
+        "e31b1cca-5e08-4ba0-98b6-5310387faa07",
+        "c1b64ede-97f5-465b-8987-2ece9c6b3115",
+        "1029b05f-eb12-4dc0-b9e7-bd6124fa21bb",
+        "43a216b4-6776-48d5-92b8-b3557c75e1a4",
+        "a618cba1-910d-4eb5-af4d-5a7d0f2d4434",
+        "fc5bfa01-7444-4573-90e9-7f7081b9da81",
+        "752422e1-fb50-4ad3-9df8-f921942390a3",
+        "746c33f4-e021-4975-bb97-dd3c293c28e6",
+        "72a50330-dce8-45bb-a146-87f9f0571776",
+        "aa1cd3bc-995c-4ee8-8250-cb55f11caed1",
+        "dd8f976b-cb84-4c34-85ee-0f6a51a7b2fc"
+      ],
+      "description": "Runs the full GMI pipeline: prices, news and macro, DeepSeek reading, source checks, durations, 100 factors, technicals, contradictions, P1/P2, h"
+    },
+    {
+      "id": "330dd802-8ca2-4fd8-9b61-9d6b30eb3d68",
+      "name": "Quick answers",
+      "nodeIds": [
+        "6b6a4df2-1e91-47d5-9867-eff6e23ecce1",
+        "e732fd66-b413-4f5d-b8fc-d33a1cb2a793"
+      ],
+      "description": "Answers status, last-report and help requests without running a new analysis"
+    },
+    {
+      "id": "3a8e6ba4-9423-41fd-9f72-87e751e86568",
+      "name": "Reply to caller",
+      "nodeIds": [
+        "60872c0f-6308-484b-add1-d78c854bf744",
+        "73ef1272-df08-411f-9993-5ac09ca4d4de"
+      ],
+      "description": "Returns the JSON answer to API callers; WhatsApp and manual runs read the result directly"
+    }
+  ],
+  "id": "rdULB1M17biwhQ4S",
+  "tags": []
+}

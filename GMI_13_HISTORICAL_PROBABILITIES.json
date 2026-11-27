@@ -1,0 +1,57 @@
+{
+  "name": "GMI_13_HISTORICAL_PROBABILITIES",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "1ef8a5b6-4408-410f-ade0-6b6a2d5ad5be",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = Object.assign({}, $input.first().json || {});\nconst s = ctx.settings || {};\nconst m = ctx.market || {};\nconst S = (m.series || []).filter(function (p) { return typeof p.close === 'number'; });\nconst c = S.map(function (p) { return p.close; });\nconst n = c.length;\nconst minObs = Number(s.hist_min_observations || 30);\nconst monthly = m.frequency === 'monthly';\nconst days = Number(ctx.horizon_days || 30);\nconst H = monthly ? Math.max(1, Math.round(days / 30)) : Math.max(1, Math.round(days * 5 / 7));\nconst unit = monthly ? 'mois' : 'séances';\nconst asset = (ctx.asset_info || {}).key || 'UNKNOWN';\nfunction wilson(k, N) { if (!N) return [null, null]; const z = 1.96; const p = k / N; const d = 1 + z * z / N; const ctr = (p + z * z / (2 * N)) / d; const h = z * Math.sqrt(p * (1 - p) / N + z * z / (4 * N * N)) / d; return [Math.round((ctr - h) * 1000) / 10, Math.round((ctr + h) * 1000) / 10]; }\nfunction sma(i, k) { if (i < k - 1) return null; let t = 0; for (let j = i - k + 1; j <= i; j++) t += c[j]; return t / k; }\nfunction rsiAt(i) { if (i < 15) return null; let g = 0, l = 0; for (let j = i - 13; j <= i; j++) { const d = c[j] - c[j - 1]; if (d > 0) g += d; else l -= d; } return l === 0 ? 100 : 100 - 100 / (1 + g / l); }\nfunction stateAt(i) { const s50 = sma(i, 50); const r20 = i >= 20 ? c[i] / c[i - 20] - 1 : null; const rsi = rsiAt(i); return { above50: s50 === null ? null : c[i] > s50, mom: r20 === null ? null : (r20 > 0 ? 'UP' : 'DOWN'), rsiZone: rsi === null ? null : (rsi < 30 ? 'BAS' : (rsi > 70 ? 'HAUT' : 'MILIEU')) }; }\nconst studies = [];\nif (n < H + 60) {\n  ctx.historical = { status: 'NON ÉVALUABLE', reason: 'Historique de ' + n + ' ' + unit + ' insuffisant pour un horizon de ' + H + ' ' + unit, studies: [], disclaimer: 'Aucune probabilité affichée sans observations suffisantes.' };\n  ctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_13_HISTORICAL_PROBABILITIES: 'NON ÉVALUABLE (historique insuffisant)' });\n  return [{ json: ctx }];\n}\nconst cur = stateAt(n - 1);\nconst obs = [];\nfor (let i = 50; i + H < n; i += H) { const st = stateAt(i); obs.push({ i: i, date: S[i].date, up: c[i + H] > c[i], ret: (c[i + H] / c[i] - 1) * 100, st: st }); }\nfunction study(code, label, cond, filter) {\n  const sel = obs.filter(filter);\n  const N = sel.length; const k = sel.filter(function (o) { return o.up; }).length;\n  const cut = Math.floor(N * 0.7);\n  const ins = sel.slice(0, cut); const oos = sel.slice(cut);\n  const kin = ins.filter(function (o) { return o.up; }).length; const kos = oos.filter(function (o) { return o.up; }).length;\n  const ci = wilson(k, N);\n  const freq = N ? Math.round((k / N) * 1000) / 10 : null;\n  const fin = ins.length ? Math.round((kin / ins.length) * 1000) / 10 : null;\n  const fos = oos.length ? Math.round((kos / oos.length) * 1000) / 10 : null;\n  const avg = N ? Math.round(sel.reduce(function (a, o) { return a + o.ret; }, 0) / N * 100) / 100 : null;\n  let status = N >= minObs ? 'CONSTAT HISTORIQUE' : 'OBSERVATIONS INSUFFISANTES';\n  let calib = 'NON ÉVALUÉE';\n  if (N >= minObs && oos.length >= 10) calib = Math.abs(fin - fos) <= 15 ? 'STABLE (écart ' + Math.round(Math.abs(fin - fos)) + ' pts)' : 'INSTABLE (écart ' + Math.round(Math.abs(fin - fos)) + ' pts)';\n  studies.push({ phenomenon_code: code, phenomenon: label, condition_text: cond, outcome_text: 'Clôture plus haute ' + H + ' ' + unit + ' plus tard', horizon_days: days, horizon_periods: H, period: (sel.length ? sel[0].date + ' -> ' + sel[sel.length - 1].date : ''), n_obs: N,\n    frequency: N >= minObs ? freq : null, ci_low: N >= minObs ? ci[0] : null, ci_high: N >= minObs ? ci[1] : null, avg_return_pct: N >= minObs ? avg : null,\n    in_sample_frequency: N >= minObs ? fin : null, oos_n_obs: oos.length, oos_frequency: N >= minObs ? fos : null, calibration: calib, status: status,\n    limits: 'Fenêtres non chevauchantes de ' + H + ' ' + unit + '; source ' + (m.provider || '') + '; ' + n + ' points (' + (S[0] || {}).date + ' -> ' + (S[n - 1] || {}).date + '). Échantillon limité, régimes de marché différents, ne constitue pas une prévision.' });\n}\nstudy('BASE', 'Fréquence de hausse sans condition', 'Toutes les fenêtres', function () { return true; });\nif (cur.above50 !== null) study('TREND_SMA50', 'Fréquence de hausse quand le prix est ' + (cur.above50 ? 'au-dessus' : 'en dessous') + ' de sa SMA50 (situation actuelle)', 'Prix ' + (cur.above50 ? '>' : '<') + ' SMA50', function (o) { return o.st.above50 === cur.above50; });\nif (cur.mom !== null) study('MOM20', 'Fréquence de hausse après une performance 20 ' + unit + ' ' + (cur.mom === 'UP' ? 'positive' : 'négative') + ' (situation actuelle)', 'Perf 20p ' + (cur.mom === 'UP' ? '> 0' : '< 0'), function (o) { return o.st.mom === cur.mom; });\nif (cur.rsiZone !== null) study('RSI_ZONE', 'Fréquence de hausse quand le RSI14 est en zone ' + cur.rsiZone + ' (situation actuelle)', 'RSI zone ' + cur.rsiZone, function (o) { return o.st.rsiZone === cur.rsiZone; });\nconst valid = studies.filter(function (x) { return x.frequency !== null; }).length;\nctx.historical = { status: valid ? 'OK' : 'OBSERVATIONS INSUFFISANTES', asset: asset, current_state: cur, horizon_days: days, horizon_periods: H, studies: studies,\n  distinctions: { constat_historique: 'fréquences observées ci-dessus', estimation_statistique: 'intervalles de confiance de Wilson à 95 %', prevision: 'aucune prévision produite par ce module', interpretation: 'réservée à DeepSeek dans le rapport' },\n  not_covered: 'Comparaison d\\'événements similaires et études par famille de facteurs: nécessitent l\\'historique gmi_events accumulé dans le temps (non disponible au démarrage).',\n  disclaimer: 'Probabilités indépendantes de P1/P2, calculées uniquement sur données de prix réelles.' };\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_13_HISTORICAL_PROBABILITIES: 'OK (' + valid + '/' + studies.length + ' études avec assez d\\'observations)' });\nreturn [{ json: ctx }];"
+      },
+      "id": "8fb88779-81b4-4d21-8eab-af6a6e6012df",
+      "name": "Run Historical Studies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Run Historical Studies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "97a64e05-94b0-4e91-a205-07453cb806be",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "EQxYnkkDOH9buTtR",
+  "tags": []
+}

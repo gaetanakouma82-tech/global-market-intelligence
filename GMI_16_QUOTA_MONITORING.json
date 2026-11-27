@@ -1,0 +1,198 @@
+{
+  "name": "GMI_16_QUOTA_MONITORING",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "04d78a8b-737b-4bd4-986b-668525ed0985",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7lRP9NLfqJ4Wcd6h",
+          "cachedResultName": "gmi_settings"
+        },
+        "returnAll": true
+      },
+      "id": "45153cf0-040d-48fa-8241-e1232ff09848",
+      "name": "Load Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        96
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TfWaERBBrCXSrPhD",
+          "cachedResultName": "gmi_usage"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "day",
+              "keyValue": "={{ $now.toUTC().toFormat('yyyy-MM-dd') }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "29a258bc-623f-47ac-8d14-db7888e15706",
+      "name": "Load Usage Today",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        96
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "e91N0U4TAEvrsMrt",
+          "cachedResultName": "gmi_service_status"
+        },
+        "returnAll": true
+      },
+      "id": "676f2691-10dd-46c9-859c-81e6868695f7",
+      "name": "Load Service Status",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        96
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "let ctx = {};\ntry { ctx = Object.assign({}, $('Start').first().json || {}); } catch (e) { ctx = { request_id: 'QUOTA-' + Date.now(), intent: 'QUOTA_REPORT', scheduled: true }; }\nconst defaults = { max_search_results: 5, max_deepseek_calls_per_request: 3, max_deepseek_calls_per_day: 60, max_tavily_calls_per_day: 30, max_alphavantage_calls_per_day: 20, max_youtube_calls_per_day: 20, max_fred_calls_per_day: 100, max_chars_to_deepseek: 24000, deepseek_max_tokens: 3000, deepseek_timeout_ms: 120000, max_retries: 1, cache_ttl_market_minutes: 720, cache_ttl_news_minutes: 240, cache_ttl_macro_minutes: 1440, p1_threshold: 70 };\nconst settings = Object.assign({}, defaults);\nlet settingsSource = 'DEFAUTS';\n$('Load Settings').all().forEach(function (i) {\n  const r = i.json || {};\n  if (r.setting_key) { settingsSource = 'TABLE gmi_settings'; const n = Number(r.setting_value); settings[r.setting_key] = isNaN(n) || String(r.setting_value).trim() === '' ? r.setting_value : n; }\n});\nconst used = { DeepSeek: 0, Tavily: 0, 'Alpha Vantage': 0, FRED: 0, YouTube: 0, CoinGecko: 0, Frankfurter: 0, RSS: 0 };\nconst tokens = { in: 0, out: 0 };\n$('Load Usage Today').all().forEach(function (i) {\n  const r = i.json || {};\n  if (!r.provider) return;\n  used[r.provider] = Number(used[r.provider] || 0) + Number(r.calls || 0);\n  if (r.provider === 'DeepSeek') { tokens.in += Number(r.tokens_in || 0); tokens.out += Number(r.tokens_out || 0); }\n});\nconst limits = { DeepSeek: settings.max_deepseek_calls_per_day, Tavily: settings.max_tavily_calls_per_day, 'Alpha Vantage': settings.max_alphavantage_calls_per_day, FRED: settings.max_fred_calls_per_day, YouTube: settings.max_youtube_calls_per_day };\nconst services = {};\n$('Load Service Status').all().forEach(function (i) { const r = i.json || {}; if (r.service) services[r.service] = r.status; });\nconst report = Object.keys(limits).map(function (p) {\n  const lim = Number(limits[p]); const u = Number(used[p] || 0);\n  return { provider: p, used_today: u, daily_limit: lim, remaining: Math.max(0, lim - u), pct: lim > 0 ? Math.round(1000 * u / lim) / 10 : 0, state: u >= lim ? 'EPUISE' : (u >= 0.8 * lim ? 'ALERTE 80%' : 'OK') };\n});\nctx.settings = settings;\nctx.settings_source = settingsSource;\nctx.quota = {\n  deepseek_ok: used.DeepSeek < Number(limits.DeepSeek),\n  tavily_ok: used.Tavily < Number(limits.Tavily),\n  alphavantage_ok: used['Alpha Vantage'] < Number(limits['Alpha Vantage']),\n  fred_ok: used.FRED < Number(limits.FRED),\n  youtube_ok: used.YouTube < Number(limits.YouTube)\n};\nctx.quota_report = { day: new Date().toISOString().slice(0, 10), providers: report, deepseek_tokens_today: tokens, service_status: services, note: 'Compteurs bases sur gmi_usage (appels journalises par GMI). Les quotas reels des fournisseurs peuvent differer.' };\nctx.usage = ctx.usage || [];\nctx.module_status = Object.assign({}, ctx.module_status || {}, { GMI_16_QUOTA_MONITORING: 'OK (' + settingsSource + ')' });\nreturn [{ json: ctx }];"
+      },
+      "id": "38dd9802-bb0b-4607-bb59-03b89d50a333",
+      "name": "Compute Quotas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "id": "74d18568-2319-49c5-8a69-ed89f68525dd",
+      "name": "Daily Quota Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        192
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Usage Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Usage Today": {
+      "main": [
+        [
+          {
+            "node": "Load Service Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Service Status": {
+      "main": [
+        [
+          {
+            "node": "Compute Quotas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Quota Check": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "51c89561-ccd3-4508-87ce-637cb732e51e",
+  "meta": {
+    "instanceId": "5bcfac49bea3373970637b580f17c1c79074c5ab56b7cf1ffa7e3c813ff9cde5"
+  },
+  "nodeGroups": [],
+  "id": "vZMvfB7yGuHphuVC",
+  "tags": []
+}
